@@ -25,7 +25,7 @@ func (r *pluginRuntime) registerManagement(request managementRegistrationRequest
 			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "立即从配置的 HTTPS 来源同步模型价格。"},
 		},
 		Resources: []resourceRoute{
-			{Path: "/dashboard", Menu: "账号用量", Description: "按认证文件展示 Token、美元和人民币等效成本。"},
+			{Path: "/dashboard", Menu: "账号用量", Description: pluginDescription},
 		},
 	}
 }

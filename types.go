@@ -8,11 +8,12 @@ import (
 )
 
 const (
-	pluginID      = "cpa-usage-statistics"
-	pluginName    = "CPA Usage Statistics"
-	pluginVersion = "0.1.0"
-	abiVersion    = 1
-	schemaVersion = 1
+	pluginID          = "cpa-usage-statistics"
+	pluginName        = "CPA Usage Statistics"
+	pluginVersion     = "0.2.0"
+	pluginDescription = "按认证文件统计请求、Token、失败率、延迟及 USD/CNY 等效 API 成本。"
+	abiVersion        = 1
+	schemaVersion     = 1
 )
 
 type envelope struct {

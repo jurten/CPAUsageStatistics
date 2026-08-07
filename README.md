@@ -27,6 +27,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 - 价格缺失单独列出，不会把未知模型悄悄按 0 美元处理。
 - 同时返回 USD 和 CNY；CNY 使用配置中的固定汇率，报表会显示该汇率。
 - 内置中文仪表盘，Management Key 只保存在当前页面内存中。
+- 在 CPA 插件管理页声明数据文件、保留时间、写入队列、汇率、时区、价格和 Provider 映射等可视化配置字段。
 - 不持久化客户端 API Key、认证文件内容、响应正文或上游错误正文。
 
 ## 兼容性
@@ -122,6 +123,8 @@ make preview
    ```
 
 3. 重启或重新加载 CPA。打开 Management Center 的“账号用量”，输入 Management Key 后连接。
+
+> 管理页只有在全局 `plugins.enabled: true` 且该插件的 `enabled: true` 后才会加载动态库注册信息；未注册时名称会回退为文件 ID，配置字段也不会显示。
 
 使用 CPA 官方 Docker Compose 部署时，在 compose 文件旁准备插件和可写的数据目录：
 

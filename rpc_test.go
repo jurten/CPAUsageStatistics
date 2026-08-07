@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -28,10 +29,70 @@ func TestRegistrationDeclaresUsageAndManagementCapabilities(t *testing.T) {
 	if capabilities["usage_plugin"] != true || capabilities["management_api"] != true {
 		t.Fatalf("capabilities = %+v", capabilities)
 	}
+
+	metadata, ok := result["metadata"].(map[string]any)
+	if !ok {
+		t.Fatalf("metadata = %#v", result["metadata"])
+	}
+	if metadata["Name"] != "CPA Usage Statistics" {
+		t.Fatalf("metadata Name = %#v", metadata["Name"])
+	}
+	if metadata["Version"] != pluginVersion || metadata["Author"] != "onevent" {
+		t.Fatalf("metadata = %+v", metadata)
+	}
+
+	fields, ok := metadata["ConfigFields"].([]any)
+	if !ok || len(fields) != 9 {
+		t.Fatalf("config fields = %#v", metadata["ConfigFields"])
+	}
+	wantTypes := map[string]string{
+		"data_file":              "string",
+		"retention_days":         "integer",
+		"queue_size":             "integer",
+		"flush_interval_seconds": "integer",
+		"include_non_generation": "boolean",
+		"usd_to_cny":             "number",
+		"timezone":               "string",
+		"pricing":                "object",
+		"provider_aliases":       "object",
+	}
+	for _, rawField := range fields {
+		field, okField := rawField.(map[string]any)
+		if !okField {
+			t.Fatalf("config field = %#v", rawField)
+		}
+		name, _ := field["Name"].(string)
+		fieldType, _ := field["Type"].(string)
+		if wantTypes[name] != fieldType {
+			t.Fatalf("config field %q type = %q", name, fieldType)
+		}
+		description, _ := field["Description"].(string)
+		if strings.TrimSpace(description) == "" {
+			t.Fatalf("config field %q has no description", name)
+		}
+		delete(wantTypes, name)
+	}
+	if len(wantTypes) != 0 {
+		t.Fatalf("missing config fields = %+v", wantTypes)
+	}
 }
 
 func TestPluginIDFromResourceBase(t *testing.T) {
 	if got := pluginIDFromResourceBase("/v0/resource/plugins/custom-name"); got != "custom-name" {
 		t.Fatalf("plugin id = %q", got)
+	}
+}
+
+func TestManagementRegistrationDeclaresDashboardDescription(t *testing.T) {
+	runtime := &pluginRuntime{}
+	result := runtime.registerManagement(managementRegistrationRequest{
+		ResourceBasePath: "/v0/resource/plugins/cpa-usage-statistics",
+	})
+	if len(result.Resources) != 1 {
+		t.Fatalf("resources = %#v", result.Resources)
+	}
+	resource := result.Resources[0]
+	if resource.Menu != "账号用量" || resource.Description != pluginDescription {
+		t.Fatalf("resource = %#v", resource)
 	}
 }

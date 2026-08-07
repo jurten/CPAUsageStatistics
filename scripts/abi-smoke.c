@@ -29,7 +29,7 @@ typedef struct {
 
 typedef int (*cliproxy_plugin_init_fn)(const cliproxy_host_api *, cliproxy_plugin_api *);
 
-static int call_and_expect(cliproxy_plugin_api *api, const char *method, const char *request, const char *needle) {
+static int call_and_expect(cliproxy_plugin_api *api, const char *method, const char *request, const char *needle, const char *second_needle) {
     cliproxy_buffer response = {0};
     int rc = api->call(method, (const uint8_t *)request, strlen(request), &response);
     if (rc != 0 || response.ptr == NULL || response.len == 0) {
@@ -43,9 +43,10 @@ static int call_and_expect(cliproxy_plugin_api *api, const char *method, const c
     }
     memcpy(text, response.ptr, response.len);
     api->free_buffer(response.ptr, response.len);
-    int failed = strstr(text, needle) == NULL;
+    int failed = strstr(text, needle) == NULL || (second_needle != NULL && strstr(text, second_needle) == NULL);
     if (failed) {
-        fprintf(stderr, "%s response did not contain %s: %s\n", method, needle, text);
+        fprintf(stderr, "%s response did not contain %s%s%s: %s\n", method, needle,
+                second_needle == NULL ? "" : " and ", second_needle == NULL ? "" : second_needle, text);
     }
     free(text);
     return failed;
@@ -78,8 +79,9 @@ int main(int argc, char **argv) {
     const char *usage_request =
         "{\"Provider\":\"codex\",\"Model\":\"gpt-5.6\",\"AuthID\":\"abi-test.json\",\"Generate\":true,\"RequestedAt\":\"2026-08-07T00:00:00Z\",\"Detail\":{\"InputTokens\":100,\"OutputTokens\":20,\"TotalTokens\":120}}";
     int failed = 0;
-    failed |= call_and_expect(&api, "plugin.register", register_request, "usage_plugin");
-    failed |= call_and_expect(&api, "usage.handle", usage_request, "\"ok\":true");
+    failed |= call_and_expect(&api, "plugin.register", register_request,
+                              "\"Name\":\"CPA Usage Statistics\"", "\"Name\":\"provider_aliases\"");
+    failed |= call_and_expect(&api, "usage.handle", usage_request, "\"ok\":true", NULL);
     api.shutdown();
     dlclose(handle);
     remove("/tmp/cpa-usage-statistics-abi.db");
