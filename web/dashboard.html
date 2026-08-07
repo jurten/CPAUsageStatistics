@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CPA 账号用量</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fb;
+      --panel: rgba(255, 255, 255, .92);
+      --text: #172033;
+      --muted: #667085;
+      --line: #e4e9f2;
+      --brand: #375dfb;
+      --brand-soft: #eef2ff;
+      --warn: #b54708;
+      --warn-soft: #fff6e8;
+      --danger: #b42318;
+      --shadow: 0 16px 40px rgba(23, 32, 51, .08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d111b;
+        --panel: rgba(22, 28, 42, .94);
+        --text: #edf2ff;
+        --muted: #98a2b3;
+        --line: #2b3448;
+        --brand: #8ea2ff;
+        --brand-soft: #222d55;
+        --warn: #fdb022;
+        --warn-soft: #3b2a16;
+        --danger: #f97066;
+        --shadow: 0 18px 46px rgba(0, 0, 0, .28);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(55, 93, 251, .14), transparent 30rem),
+        radial-gradient(circle at 92% 12%, rgba(35, 191, 164, .10), transparent 25rem),
+        var(--bg);
+    }
+    .shell { width: min(1480px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 56px; }
+    header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
+    h1 { margin: 0 0 5px; font-size: clamp(24px, 3vw, 34px); letter-spacing: -.03em; }
+    h2 { margin: 0; font-size: 16px; }
+    p { margin: 0; color: var(--muted); }
+    .badge { display: inline-flex; align-items: center; gap: 7px; margin-top: 9px; color: var(--muted); font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #98a2b3; box-shadow: 0 0 0 4px rgba(152, 162, 179, .12); }
+    .dot.online { background: #12b76a; box-shadow: 0 0 0 4px rgba(18, 183, 106, .14); }
+    .toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; }
+    input, select, button {
+      height: 38px; border: 1px solid var(--line); border-radius: 10px; color: var(--text);
+      background: var(--panel); padding: 0 12px; font: inherit;
+    }
+    input { width: 210px; }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { border-color: var(--brand); }
+    button.primary { background: var(--brand); border-color: var(--brand); color: white; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .alert { display: none; margin-bottom: 18px; padding: 11px 14px; border-radius: 10px; color: var(--danger); background: rgba(240, 68, 56, .09); border: 1px solid rgba(240, 68, 56, .22); }
+    .alert.visible { display: block; }
+    .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .card, .panel { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); backdrop-filter: blur(16px); }
+    .card { border-radius: 16px; padding: 18px; }
+    .card .label { color: var(--muted); font-size: 12px; }
+    .card .value { margin-top: 8px; font-size: clamp(22px, 2.4vw, 31px); line-height: 1.1; font-weight: 750; letter-spacing: -.035em; }
+    .card .sub { margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, .45fr); gap: 14px; margin-bottom: 14px; }
+    .panel { border-radius: 16px; overflow: hidden; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .panel-body { padding: 16px 18px; }
+    .trend { display: flex; align-items: flex-end; gap: 8px; min-height: 176px; overflow-x: auto; padding-top: 20px; }
+    .bar-wrap { min-width: 28px; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; height: 150px; }
+    .bar { width: min(34px, 74%); min-height: 2px; border-radius: 7px 7px 3px 3px; background: linear-gradient(180deg, #7f95ff, var(--brand)); transition: height .2s ease; }
+    .bar-label { color: var(--muted); font-size: 10px; white-space: nowrap; transform: rotate(-32deg); transform-origin: top center; }
+    .price-note { display: grid; gap: 12px; }
+    .price-note strong { font-size: 18px; }
+    .coverage { height: 8px; overflow: hidden; border-radius: 99px; background: var(--line); }
+    .coverage > span { display: block; height: 100%; background: #12b76a; }
+    .notice { padding: 12px; border-radius: 10px; color: var(--warn); background: var(--warn-soft); font-size: 12px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+    th { color: var(--muted); font-size: 11px; font-weight: 650; background: color-mix(in srgb, var(--panel) 90%, var(--bg)); }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: var(--brand-soft); }
+    .account { max-width: 330px; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .missing { color: var(--warn); }
+    .empty { padding: 34px 18px; text-align: center; color: var(--muted); }
+    footer { margin-top: 14px; color: var(--muted); font-size: 12px; text-align: center; }
+    @media (max-width: 950px) {
+      header { flex-direction: column; }
+      .toolbar { justify-content: flex-start; }
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .shell { width: min(calc(100% - 20px), 1480px); padding-top: 18px; }
+      .cards { grid-template-columns: 1fr; }
+      .toolbar { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toolbar > * { width: 100%; min-width: 0; }
+      .toolbar input, .toolbar select { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <h1>CPA 账号用量</h1>
+        <p>按认证文件归集 Token，并估算美元与人民币等效 API 成本</p>
+        <div class="badge"><span id="status-dot" class="dot"></span><span id="status-text">请输入 Management Key</span></div>
+      </div>
+      <div class="toolbar">
+        <input id="management-key" type="password" autocomplete="off" placeholder="Management Key" aria-label="Management Key">
+        <button id="connect" class="primary">连接</button>
+        <select id="range" aria-label="统计范围">
+          <option value="24h">最近 24 小时</option>
+          <option value="7d" selected>最近 7 天</option>
+          <option value="30d">最近 30 天</option>
+          <option value="month">本月</option>
+          <option value="all">全部</option>
+        </select>
+        <button id="refresh">刷新</button>
+        <button id="sync-prices">同步价格</button>
+      </div>
+    </header>
+
+    <div id="alert" class="alert" role="alert"></div>
+
+    <section class="cards" aria-label="用量概览">
+      <article class="card"><div class="label">等效成本（USD）</div><div id="total-usd" class="value">—</div><div id="usd-sub" class="sub">当前价格簿估算</div></article>
+      <article class="card"><div class="label">等效成本（CNY）</div><div id="total-cny" class="value">—</div><div id="cny-sub" class="sub">固定汇率换算</div></article>
+      <article class="card"><div class="label">总 Token</div><div id="total-tokens" class="value">—</div><div id="token-sub" class="sub">输入 + 输出</div></article>
+      <article class="card"><div class="label">请求</div><div id="requests" class="value">—</div><div id="request-sub" class="sub">含失败请求</div></article>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <div class="panel-head"><h2>每日成本趋势</h2><span id="trend-caption" class="muted">—</span></div>
+        <div class="panel-body"><div id="trend" class="trend"><div class="empty">连接后显示趋势</div></div></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>计价状态</h2></div>
+        <div class="panel-body price-note">
+          <div><span class="muted">Token 价格覆盖率</span><br><strong id="coverage">—</strong></div>
+          <div class="coverage"><span id="coverage-bar" style="width:0"></span></div>
+          <div id="pricing-status" class="muted">尚未加载</div>
+          <div class="notice">金额是等效 API 成本估算，不代表 OAuth 或订阅账号的实际扣费。</div>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>认证文件</h2><span id="account-count" class="muted">0 个账号</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>认证文件 / AuthID</th><th>提供方 / 模型</th><th>请求</th><th>失败</th><th>输入 Token</th><th>输出 Token</th><th>缓存读取</th><th>总 Token</th><th>USD</th><th>CNY</th><th>覆盖率</th></tr></thead>
+          <tbody id="accounts"><tr><td colspan="11" class="empty">连接后显示账号用量</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:14px">
+      <div class="panel-head"><h2>未匹配价格</h2><span class="muted">不会按 0 美元静默计价</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>提供方</th><th>模型</th><th>请求</th><th>未定价 Token</th></tr></thead>
+          <tbody id="missing"><tr><td colspan="4" class="empty">暂无数据</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer id="footer-note">Management Key 仅保存在当前页面内存中，刷新页面后即清除。</footer>
+  </main>
+  <script>
+    (() => {
+      'use strict';
+      const byId = id => document.getElementById(id);
+      const pathMatch = location.pathname.match(/\/v0\/resource\/plugins\/([^/]+)/);
+      const pluginId = pathMatch ? decodeURIComponent(pathMatch[1]) : 'cpa-usage-statistics';
+      const apiBase = '/v0/management/plugins/' + encodeURIComponent(pluginId);
+      let managementKey = '';
+      let loading = false;
+
+      const usd = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 4 });
+      const cny = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const integer = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
+      const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
+
+      function setStatus(text, online) {
+        byId('status-text').textContent = text;
+        byId('status-dot').classList.toggle('online', Boolean(online));
+      }
+      function showError(message) {
+        const alert = byId('alert');
+        alert.textContent = message || '';
+        alert.classList.toggle('visible', Boolean(message));
+      }
+      function setLoading(value) {
+        loading = value;
+        for (const id of ['connect', 'refresh', 'sync-prices']) byId(id).disabled = value;
+      }
+      async function api(path, options = {}) {
+        if (!managementKey) throw new Error('请先输入 Management Key 并连接');
+        const headers = new Headers(options.headers || {});
+        headers.set('Authorization', 'Bearer ' + managementKey);
+        if (options.body) headers.set('Content-Type', 'application/json');
+        const response = await fetch(apiBase + path, { ...options, headers, cache: 'no-store' });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const message = payload && payload.error && payload.error.message;
+          throw new Error(message || (response.status === 401 ? 'Management Key 无效' : '请求失败：HTTP ' + response.status));
+        }
+        return payload;
+      }
+      function textCell(row, text, className, title) {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        if (className) cell.className = className;
+        if (title) cell.title = title;
+        row.appendChild(cell);
+      }
+      function renderAccounts(accounts) {
+        const body = byId('accounts');
+        body.replaceChildren();
+        byId('account-count').textContent = integer.format(accounts.length) + ' 个账号';
+        if (!accounts.length) {
+          const row = document.createElement('tr');
+          textCell(row, '当前范围暂无用量记录', 'empty');
+          row.firstChild.colSpan = 11;
+          body.appendChild(row);
+          return;
+        }
+        for (const account of accounts) {
+          const row = document.createElement('tr');
+          const usage = account.usage;
+          const modelSummary = [...(account.providers || []), ...(account.models || []).slice(0, 2)].join(' · ');
+          textCell(row, account.auth_id, 'account', account.auth_id);
+          textCell(row, modelSummary || '—', 'muted', (account.models || []).join(', '));
+          textCell(row, integer.format(usage.requests));
+          textCell(row, integer.format(usage.failed_requests), usage.failed_requests ? 'missing' : '');
+          textCell(row, compact.format(usage.input_tokens));
+          textCell(row, compact.format(usage.output_tokens));
+          textCell(row, compact.format(usage.cache_read_tokens || usage.cached_tokens));
+          textCell(row, compact.format(usage.total_tokens));
+          textCell(row, usd.format(usage.total_usd));
+          textCell(row, cny.format(usage.total_cny));
+          textCell(row, (usage.price_coverage * 100).toFixed(1) + '%', usage.price_coverage < 1 ? 'missing' : '');
+          body.appendChild(row);
+        }
+      }
+      function renderMissing(items) {
+        const body = byId('missing');
+        body.replaceChildren();
+        if (!items.length) {
+          const row = document.createElement('tr');
+          textCell(row, '全部已匹配价格', 'empty');
+          row.firstChild.colSpan = 4;
+          body.appendChild(row);
+          return;
+        }
+        for (const item of items) {
+          const row = document.createElement('tr');
+          textCell(row, item.provider);
+          textCell(row, item.model, 'missing');
+          textCell(row, integer.format(item.requests));
+          textCell(row, compact.format(item.tokens));
+          body.appendChild(row);
+        }
+      }
+      function renderTrend(series) {
+        const root = byId('trend');
+        root.replaceChildren();
+        if (!series.length) {
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = '当前范围暂无数据';
+          root.appendChild(empty);
+          return;
+        }
+        const maximum = Math.max(...series.map(item => item.usd), .000001);
+        for (const item of series) {
+          const wrap = document.createElement('div');
+          wrap.className = 'bar-wrap';
+          wrap.title = item.date + ' · ' + usd.format(item.usd) + ' · ' + compact.format(item.tokens) + ' Token';
+          const bar = document.createElement('div');
+          bar.className = 'bar';
+          bar.style.height = Math.max(2, item.usd / maximum * 112) + 'px';
+          const label = document.createElement('div');
+          label.className = 'bar-label';
+          label.textContent = item.date.slice(5);
+          wrap.append(bar, label);
+          root.appendChild(wrap);
+        }
+      }
+      function render(data) {
+        const total = data.totals;
+        byId('total-usd').textContent = usd.format(total.total_usd);
+        byId('total-cny').textContent = cny.format(total.total_cny);
+        byId('total-tokens').textContent = compact.format(total.total_tokens);
+        byId('requests').textContent = integer.format(total.requests);
+        byId('usd-sub').textContent = '输入 ' + usd.format(total.input_usd) + ' · 输出 ' + usd.format(total.output_usd);
+        byId('cny-sub').textContent = '1 USD = ' + data.currency.usd_to_cny.toFixed(4) + ' CNY';
+        byId('token-sub').textContent = '输入 ' + compact.format(total.input_tokens) + ' · 输出 ' + compact.format(total.output_tokens);
+        byId('request-sub').textContent = '失败 ' + integer.format(total.failed_requests) + ' · 未定价 ' + integer.format(total.unpriced_requests);
+        const coverage = Math.max(0, Math.min(1, total.price_coverage || 0));
+        byId('coverage').textContent = (coverage * 100).toFixed(1) + '%';
+        byId('coverage-bar').style.width = (coverage * 100) + '%';
+        const pricing = data.pricing;
+        byId('pricing-status').textContent = '价格目录 ' + integer.format(pricing.catalog_entries) + ' 项，手工覆盖 ' + integer.format(pricing.manual_entries) + ' 项' + (pricing.last_error ? '；最近错误：' + pricing.last_error : '');
+        byId('trend-caption').textContent = data.range.name + ' · ' + data.series.length + ' 天';
+        byId('footer-note').textContent = data.billing_disclaimer + ' Management Key 仅保存在当前页面内存中。';
+        renderAccounts(data.accounts || []);
+        renderMissing(data.missing_prices || []);
+        renderTrend(data.series || []);
+      }
+      async function load() {
+        if (loading) return;
+        setLoading(true);
+        showError('');
+        try {
+          const data = await api('/summary?range=' + encodeURIComponent(byId('range').value));
+          render(data);
+          setStatus('已连接 · ' + new Date(data.generated_at).toLocaleString('zh-CN'), true);
+        } catch (error) {
+          setStatus('连接失败', false);
+          showError(error instanceof Error ? error.message : String(error));
+        } finally {
+          setLoading(false);
+        }
+      }
+      byId('connect').addEventListener('click', () => {
+        managementKey = byId('management-key').value.trim();
+        byId('management-key').value = '';
+        load();
+      });
+      byId('management-key').addEventListener('keydown', event => {
+        if (event.key === 'Enter') byId('connect').click();
+      });
+      byId('refresh').addEventListener('click', load);
+      byId('range').addEventListener('change', () => { if (managementKey) load(); });
+      byId('sync-prices').addEventListener('click', async () => {
+        if (loading) return;
+        setLoading(true);
+        showError('');
+        try {
+          await api('/prices/sync', { method: 'POST' });
+          setLoading(false);
+          await load();
+        } catch (error) {
+          showError(error instanceof Error ? error.message : String(error));
+          setLoading(false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

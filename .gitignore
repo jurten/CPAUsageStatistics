@@ -1,0 +1,7 @@
+.DS_Store
+/data/
+/dist/
+*.dylib
+*.so
+*.dll
+*.h

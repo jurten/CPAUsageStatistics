@@ -1,0 +1,135 @@
+# CPA Usage Statistics
+
+面向 [CLIProxyAPI（CPA）](https://github.com/router-for-me/CLIProxyAPI) 的原生动态库插件。它以 CPA `UsageRecord.AuthID` 为账号键，按认证文件统计请求和 Token，并显示美元与人民币等效 API 成本。
+
+> 金额是按当前模型价格和配置汇率计算的估算值，不是 OAuth 或订阅账号的实际账单。
+
+## 插件机制结论
+
+本项目按 CPA `v7.2.120` 和 `v7.2.122` 的实际源码契约实现：
+
+- CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`。
+- 动态库导出 `cliproxy_plugin_init`，通过 ABI v1 返回 `call`、`free_buffer`、`shutdown` 三个函数指针。
+- 能力通过 JSON RPC 注册；本插件声明 `usage_plugin` 和 `management_api`。
+- 每次请求完成后，`usage.handle` 会收到 Provider、Model、`AuthID`、`AuthIndex`、失败状态、延迟以及细分 Token。
+- 文件认证的 `AuthID` 是相对 `auth-dir` 的认证文件路径，因此可直接作为“每个认证文件”的稳定统计键；没有文件 ID 时才回退到 `AuthIndex`。
+- 插件 JSON API 挂在 CPA 已有的 `/v0/management/` 下，由 Management Key 统一鉴权；浏览器资源本身不包含统计数据，页面只在用户输入 Key 后读取受保护 API。
+
+CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需要为了本插件额外开启。
+
+## 能力
+
+- 按认证文件、模型、提供方和日期统计请求、失败、输入/输出/Reasoning/缓存 Token。
+- 使用 BoltDB 保存逐请求用量，重启后不丢失；队列批量落盘，不阻塞模型响应。
+- 支持 OpenAI/Gemini 的“输入包含缓存”和 Anthropic 的“缓存独立计数”两种计价语义。
+- 逐请求应用上下文长度档位和 `service_tier` 价格，避免先聚合后错误套用高价档。
+- 可从 `models.dev` 自动同步价格并缓存；手工价格和 glob 规则优先。
+- 价格缺失单独列出，不会把未知模型悄悄按 0 美元处理。
+- 同时返回 USD 和 CNY；CNY 使用配置中的固定汇率，报表会显示该汇率。
+- 内置中文仪表盘，Management Key 只保存在当前页面内存中。
+- 不持久化客户端 API Key、认证文件内容、响应正文或上游错误正文。
+
+## 兼容性
+
+- CLIProxyAPI：已核对 `v7.2.120`、`v7.2.122` 的 ABI 和 Usage/Management 契约。
+- Go：`1.26` 或更高版本，构建机需启用 CGO。
+- 平台：macOS、Linux、FreeBSD；Go 的 `c-shared` 也可构建 Windows DLL，当前 ABI 冒烟脚本不在 Windows 执行。
+
+## 构建与验证
+
+```bash
+make verify
+```
+
+本机 macOS Apple Silicon 的产物为：
+
+```text
+dist/darwin/arm64/cpa-usage-statistics.dylib
+```
+
+`make verify` 会运行 Go 单元测试、构建动态库，再通过 `dlopen` 按 CPA ABI 调用 `plugin.register` 和 `usage.handle`。
+
+如需在不启动 CPA 的情况下查看带模拟数据的仪表盘：
+
+```bash
+make preview
+```
+
+## 安装
+
+1. 把动态库复制到 CPA 插件目录。以 macOS arm64 为例：
+
+   ```bash
+   mkdir -p /path/to/CLIProxyAPI/plugins/darwin/arm64
+   cp dist/darwin/arm64/cpa-usage-statistics.dylib /path/to/CLIProxyAPI/plugins/darwin/arm64/
+   ```
+
+2. 将 [config.example.yaml](./config.example.yaml) 中的 `remote-management` 和 `plugins` 配置合并到 CPA 的 `config.yaml`。最小配置：
+
+   ```yaml
+   remote-management:
+     secret-key: "请替换为强随机密钥"
+
+   plugins:
+     enabled: true
+     dir: "plugins"
+     configs:
+       cpa-usage-statistics:
+         enabled: true
+         data_file: "./data/cpa-usage-statistics.db"
+         usd_to_cny: 7.20
+         timezone: "Asia/Shanghai"
+         pricing:
+           auto_sync: true
+           source_url: "https://models.dev/api.json"
+           cache_file: "./data/cpa-usage-statistics-prices.json"
+   ```
+
+3. 重启或重新加载 CPA。打开 Management Center 的“账号用量”，输入 Management Key 后连接。
+
+Docker 部署需要同时挂载插件目录和可写的数据目录，例如：
+
+```yaml
+volumes:
+  - ./plugins:/CLIProxyAPI/plugins
+  - ./data:/CLIProxyAPI/data
+```
+
+## 管理 API
+
+所有接口都由 CPA Management Key 鉴权：
+
+```text
+GET  /v0/management/plugins/cpa-usage-statistics/summary?range=7d
+GET  /v0/management/plugins/cpa-usage-statistics/health
+POST /v0/management/plugins/cpa-usage-statistics/prices/sync
+```
+
+`range` 支持 `24h`、`7d`、`30d`、`month`、`all`；也可传 RFC3339 格式的 `from` 和 `to`。用 `auth_id` 可过滤单个认证文件。
+
+```bash
+curl -H 'Authorization: Bearer YOUR_MANAGEMENT_KEY' \
+  'http://127.0.0.1:8317/v0/management/plugins/cpa-usage-statistics/summary?range=30d'
+```
+
+## 计价规则
+
+每个请求先匹配手工价格，再匹配缓存的价格目录。成本按每百万 Token 计算：
+
+```text
+USD = 未缓存输入 × input
+    + 输出 × output
+    + 缓存读取 × cache_read
+    + 缓存创建 × cache_creation
+```
+
+- `input_includes_cache`：先从 Input Token 中扣除 Cache Read 和 Cache Creation，防止重复计费。
+- `input_excludes_cache`：Input、Cache Read、Cache Creation 分别计费。
+- Reasoning Token 通常已包含在 Output Token 中，只展示，不再次相加。
+- 查询历史记录时使用当前价格簿重新估算，因此修改价格会同步修正历史估算。
+
+完整价格覆盖、上下文档位、Priority/Fast 服务等级和手工覆盖示例见 [config.example.yaml](./config.example.yaml)。
+
+## 数据边界
+
+插件从安装启用后开始记录，不能还原此前没有持久化的历史用量。CPA 若没有从上游获得 Token 数，插件也不会猜测。对配置式 API Key 或虚拟认证记录，CPA 可能给出逻辑 `AuthID` 而不是物理文件名，报表仍会保留该 ID 并明确展示。

@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"net/url"
+	"testing"
+	"time"
+)
+
+func TestBuildReportGroupsByAuthFileAndSurfacesMissingPrices(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.USDToCNY = 7.25
+	store, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	now := time.Now().UTC()
+	store.enqueue(usageEvent{AuthID: "codex-a.json", AuthIndex: "account-a", Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-time.Hour), Generate: true, InputTokens: 1_000_000, OutputTokens: 100_000, TotalTokens: 1_100_000})
+	store.enqueue(usageEvent{AuthID: "codex-b.json", Provider: "codex", Model: "unknown-model", RequestedAt: now.Add(-time.Hour), Generate: true, InputTokens: 50, TotalTokens: 50})
+	prices := testPriceManager(map[string]modelPrice{
+		"openai/gpt-5.6": {Input: 5, Output: 30, AccountingMode: accountingInputIncludesCache, Source: "manual"},
+	})
+	report, err := buildReport(context.Background(), url.Values{"range": {"24h"}}, cfg, store, prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Accounts) != 2 {
+		t.Fatalf("accounts = %d, want 2", len(report.Accounts))
+	}
+	if report.Accounts[0].AuthID != "codex-a.json" {
+		t.Fatalf("first account = %q", report.Accounts[0].AuthID)
+	}
+	assertClose(t, report.Accounts[0].Usage.TotalUSD, 8)
+	assertClose(t, report.Accounts[0].Usage.TotalCNY, 58)
+	if report.Totals.UnpricedTokens != 50 || len(report.MissingPrices) != 1 {
+		t.Fatalf("unpriced = %d, missing = %+v", report.Totals.UnpricedTokens, report.MissingPrices)
+	}
+	if report.Totals.PriceCoverage >= 1 {
+		t.Fatalf("coverage = %f, want < 1", report.Totals.PriceCoverage)
+	}
+}
+
+func TestParseReportRangeMonthUsesConfiguredTimezone(t *testing.T) {
+	location, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
+	window, err := parseReportRange(url.Values{"range": {"month"}}, location, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 8, 1, 0, 0, 0, 0, location).UTC()
+	if !window.From.Equal(want) {
+		t.Fatalf("from = %s, want %s", window.From, want)
+	}
+}
