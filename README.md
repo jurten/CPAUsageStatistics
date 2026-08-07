@@ -34,6 +34,8 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 - CLIProxyAPI：已核对 `v7.2.120`、`v7.2.122` 的 ABI 和 Usage/Management 契约。
 - Go：`1.26` 或更高版本，构建机需启用 CGO。
 - 平台：macOS、Linux、FreeBSD；Go 的 `c-shared` 也可构建 Windows DLL，当前 ABI 冒烟脚本不在 Windows 执行。
+- CPA `v7.2.122` 官方 Linux 镜像使用 Debian bookworm；本项目的 Linux 发布目标使用相同的 `golang:1.26-bookworm` 构建环境。
+- 预构建 Linux 动态库要求 `glibc 2.34+`；可直接用于 CPA 官方 Debian bookworm 镜像及 Ubuntu 22.04/24.04。
 
 ## 构建与验证
 
@@ -49,6 +51,38 @@ dist/darwin/arm64/cpa-usage-statistics.dylib
 
 `make verify` 会运行 Go 单元测试、构建动态库，再通过 `dlopen` 按 CPA ABI 调用 `plugin.register` 和 `usage.handle`。
 
+### 构建 Linux 产物
+
+在安装了 Docker 的 macOS 或 Linux 构建机上，可以在与 CPA 官方镜像一致的 Debian bookworm 环境中构建：
+
+```bash
+# 同时构建 x86_64 和 ARM64，并分别执行单元测试与 ABI 冒烟测试
+make linux
+
+# 也可以只构建服务器对应的架构
+make linux-amd64
+make linux-arm64
+```
+
+产物目录：
+
+```text
+dist/linux/amd64/cpa-usage-statistics.so
+dist/linux/arm64/cpa-usage-statistics.so
+```
+
+在 Linux 服务器执行 `uname -m` 判断架构：`x86_64` 对应 `amd64`，`aarch64` 对应 `arm64`。
+
+构建非本机架构时，Docker 必须已启用 binfmt/QEMU 模拟；若未启用，请只执行与构建机架构对应的目标，或直接在目标服务器构建。
+
+若不使用 Docker，也可以在目标 Linux 服务器安装 Go 1.26、C 编译器和 `make` 后直接执行：
+
+```bash
+make verify
+```
+
+这种本机编译方式适合 `glibc 2.34` 以前的系统或非 Debian 系发行版。Alpine 使用 musl，不能直接加载这里基于 Debian/glibc 构建的 `.so`，应在 Alpine 环境内重新执行 `make verify`。
+
 如需在不启动 CPA 的情况下查看带模拟数据的仪表盘：
 
 ```bash
@@ -57,12 +91,14 @@ make preview
 
 ## 安装
 
-1. 把动态库复制到 CPA 插件目录。以 macOS arm64 为例：
+1. 把动态库复制到 CPA 插件目录。以 Linux x86_64 为例：
 
    ```bash
-   mkdir -p /path/to/CLIProxyAPI/plugins/darwin/arm64
-   cp dist/darwin/arm64/cpa-usage-statistics.dylib /path/to/CLIProxyAPI/plugins/darwin/arm64/
+   mkdir -p /path/to/CLIProxyAPI/plugins/linux/amd64
+   cp dist/linux/amd64/cpa-usage-statistics.so /path/to/CLIProxyAPI/plugins/linux/amd64/
    ```
+
+   ARM64 服务器请改用 `plugins/linux/arm64/` 和 `dist/linux/arm64/`。
 
 2. 将 [config.example.yaml](./config.example.yaml) 中的 `remote-management` 和 `plugins` 配置合并到 CPA 的 `config.yaml`。最小配置：
 
@@ -87,13 +123,22 @@ make preview
 
 3. 重启或重新加载 CPA。打开 Management Center 的“账号用量”，输入 Management Key 后连接。
 
-Docker 部署需要同时挂载插件目录和可写的数据目录，例如：
+使用 CPA 官方 Docker Compose 部署时，在 compose 文件旁准备插件和可写的数据目录：
+
+```bash
+mkdir -p plugins/linux/amd64 data
+cp dist/linux/amd64/cpa-usage-statistics.so plugins/linux/amd64/
+```
+
+然后同时挂载插件目录和数据目录：
 
 ```yaml
 volumes:
   - ./plugins:/CLIProxyAPI/plugins
   - ./data:/CLIProxyAPI/data
 ```
+
+裸机运行 CPA 时也必须保证运行用户对配置中的 `data_file` 和价格 `cache_file` 所在目录有写权限。
 
 ## 管理 API
 

@@ -1,5 +1,9 @@
 GOOS ?= $(shell go env GOOS)
 GOARCH ?= $(shell go env GOARCH)
+DOCKER ?= docker
+LINUX_BUILD_IMAGE ?= golang:1.26-bookworm
+HOST_UID := $(shell id -u)
+HOST_GID := $(shell id -g)
 PLUGIN_ID := cpa-usage-statistics
 DIST_DIR := $(CURDIR)/dist/$(GOOS)/$(GOARCH)
 
@@ -14,7 +18,7 @@ endif
 PLUGIN := $(DIST_DIR)/$(PLUGIN_ID).$(PLUGIN_EXT)
 HEADER := $(DIST_DIR)/$(PLUGIN_ID).h
 
-.PHONY: all build test race abi-smoke verify preview clean
+.PHONY: all build test race abi-smoke verify preview linux linux-amd64 linux-arm64 docker-linux clean
 
 all: verify
 
@@ -41,6 +45,24 @@ verify: test abi-smoke
 
 preview:
 	go run ./cmd/preview
+
+linux: linux-amd64 linux-arm64
+
+linux-amd64:
+	$(MAKE) docker-linux GOARCH=amd64
+
+linux-arm64:
+	$(MAKE) docker-linux GOARCH=arm64
+
+docker-linux:
+	$(DOCKER) run --rm --platform "linux/$(GOARCH)" \
+		--user "$(HOST_UID):$(HOST_GID)" \
+		-e GOCACHE=/tmp/cpa-usage-go-cache \
+		-e GOMODCACHE=/tmp/cpa-usage-go-mod \
+		-v "$(CURDIR):/src" \
+		-w /src \
+		"$(LINUX_BUILD_IMAGE)" \
+		sh -ec 'GOOS=linux GOARCH="$(GOARCH)" CGO_ENABLED=1 make verify'
 
 clean:
 	rm -rf "$(CURDIR)/dist"
