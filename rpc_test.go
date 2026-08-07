@@ -102,10 +102,15 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 	for _, expected := range []string{
 		"localStorage.getItem('cli-proxy-auth')",
 		"id=\"currency\"",
+		"id=\"auto-refresh\"",
+		"account.display_email",
+		"account.display_plan",
+		"plan-badge",
+		"邮箱 / 套餐",
 		"Token 用量",
 		"金额（USD）",
-		"输入 ' + compact.format(usage.input_tokens) + ' / 输出 '",
-		"缓存 ' + compact.format",
+		"输入 ' + integer.format(usage.input_tokens) + ' / 输出 '",
+		"缓存 ' + integer.format",
 	} {
 		if !strings.Contains(dashboard, expected) {
 			t.Fatalf("dashboard missing %q", expected)

@@ -103,7 +103,10 @@
     th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
     tbody tr:last-child td { border-bottom: 0; }
     tbody tr:hover { background: var(--brand-soft); }
-    .account { max-width: 330px; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+    .account { max-width: 330px; font-weight: 650; }
+    .account-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .account-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .plan-badge { flex: none; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); background: var(--panel-alt); font-size: 10px; font-weight: 650; }
     .usage-cell { line-height: 1.35; }
     .usage-primary { color: var(--text); }
     .usage-secondary { margin-top: 4px; color: var(--muted); font-size: 11px; }
@@ -146,6 +149,14 @@
           <option value="USD" selected>美元（USD）</option>
           <option value="CNY">人民币（CNY）</option>
         </select>
+        <select id="auto-refresh" aria-label="自动刷新">
+          <option value="5000">自动刷新：5 秒</option>
+          <option value="10000">自动刷新：10 秒</option>
+          <option value="30000">自动刷新：30 秒</option>
+          <option value="60000">自动刷新：1 分钟</option>
+          <option value="300000">自动刷新：5 分钟</option>
+          <option value="0" selected>自动刷新：禁用</option>
+        </select>
         <button id="refresh">刷新</button>
         <button id="sync-prices">同步价格</button>
       </div>
@@ -179,7 +190,7 @@
       <div class="panel-head"><h2>认证文件</h2><span id="account-count" class="muted">0 个账号</span></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>认证文件 / AuthID</th><th>提供方 / 模型</th><th>请求</th><th>失败</th><th>Token 用量</th><th>总 Token</th><th id="amount-header">金额（USD）</th><th>覆盖率</th></tr></thead>
+          <thead><tr><th>邮箱 / 套餐</th><th>提供方 / 模型</th><th>请求</th><th>失败</th><th>Token 用量</th><th>总 Token</th><th id="amount-header">金额（USD）</th><th>覆盖率</th></tr></thead>
           <tbody id="accounts"><tr><td colspan="8" class="empty">正在连接并加载账号用量</td></tr></tbody>
         </table>
       </div>
@@ -247,6 +258,7 @@
       let managementKey = '';
       let loading = false;
       let latestReport = null;
+      let autoRefreshTimer = 0;
 
       const usd = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 4 });
       const cny = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -330,11 +342,35 @@
         cell.className = 'usage-cell';
         const primary = document.createElement('div');
         primary.className = 'usage-primary';
-        primary.textContent = '输入 ' + compact.format(usage.input_tokens) + ' / 输出 ' + compact.format(usage.output_tokens);
+        primary.textContent = '输入 ' + integer.format(usage.input_tokens) + ' / 输出 ' + integer.format(usage.output_tokens);
         const secondary = document.createElement('div');
         secondary.className = 'usage-secondary';
-        secondary.textContent = '缓存 ' + compact.format(usage.cache_read_tokens || usage.cached_tokens || 0);
+        secondary.textContent = '缓存 ' + integer.format(usage.cache_read_tokens || usage.cached_tokens || 0);
         cell.append(primary, secondary);
+        row.appendChild(cell);
+      }
+      function accountCell(row, account) {
+        const cell = document.createElement('td');
+        cell.className = 'account';
+        cell.title = account.auth_id;
+        if (!account.display_email) {
+          cell.textContent = account.auth_id;
+          row.appendChild(cell);
+          return;
+        }
+        const line = document.createElement('div');
+        line.className = 'account-line';
+        const email = document.createElement('span');
+        email.className = 'account-email';
+        email.textContent = account.display_email;
+        line.appendChild(email);
+        if (account.display_plan) {
+          const plan = document.createElement('span');
+          plan.className = 'plan-badge';
+          plan.textContent = account.display_plan;
+          line.appendChild(plan);
+        }
+        cell.appendChild(line);
         row.appendChild(cell);
       }
       function selectedCurrency() {
@@ -358,12 +394,12 @@
           const row = document.createElement('tr');
           const usage = account.usage;
           const modelSummary = [...(account.providers || []), ...(account.models || []).slice(0, 2)].join(' · ');
-          textCell(row, account.auth_id, 'account', account.auth_id);
+          accountCell(row, account);
           textCell(row, modelSummary || '—', 'muted', (account.models || []).join(', '));
           textCell(row, integer.format(usage.requests));
           textCell(row, integer.format(usage.failed_requests), usage.failed_requests ? 'missing' : '');
           tokenUsageCell(row, usage);
-          textCell(row, compact.format(usage.total_tokens));
+          textCell(row, integer.format(usage.total_tokens));
           textCell(row, formatAmount(usage.total_usd, usage.total_cny, latestReport.currency.usd_to_cny));
           textCell(row, (usage.price_coverage * 100).toFixed(1) + '%', usage.price_coverage < 1 ? 'missing' : '');
           body.appendChild(row);
@@ -384,7 +420,7 @@
           textCell(row, item.provider);
           textCell(row, item.model, 'missing');
           textCell(row, integer.format(item.requests));
-          textCell(row, compact.format(item.tokens));
+          textCell(row, integer.format(item.tokens));
           body.appendChild(row);
         }
       }
@@ -461,9 +497,20 @@
           setLoading(false);
         }
       }
+      function configureAutoRefresh() {
+        if (autoRefreshTimer) window.clearInterval(autoRefreshTimer);
+        autoRefreshTimer = 0;
+        const interval = Number(byId('auto-refresh').value);
+        if (Number.isFinite(interval) && interval > 0) {
+          autoRefreshTimer = window.setInterval(() => {
+            if (!document.hidden) load();
+          }, interval);
+        }
+      }
       byId('refresh').addEventListener('click', load);
       byId('range').addEventListener('change', load);
       byId('currency').addEventListener('change', renderCurrencyViews);
+      byId('auto-refresh').addEventListener('change', configureAutoRefresh);
       byId('sync-prices').addEventListener('click', async () => {
         if (loading) return;
         setLoading(true);
@@ -477,6 +524,10 @@
           setLoading(false);
         }
       });
+      window.addEventListener('beforeunload', () => {
+        if (autoRefreshTimer) window.clearInterval(autoRefreshTimer);
+      });
+      configureAutoRefresh();
       load();
     })();
   </script>

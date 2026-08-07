@@ -41,6 +41,22 @@ func TestBuildReportGroupsByAuthFileAndSurfacesMissingPrices(t *testing.T) {
 	}
 }
 
+func TestParseAuthDisplay(t *testing.T) {
+	tests := map[string][2]string{
+		"codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json":    {"geralddunno1058@outlook.de", "Plus"},
+		"nested/codex-a1b2c3d4-first-last@example.com-team.json": {"first-last@example.com", "Team"},
+		`nested\codex-a1b2c3d4-user@example.com-k12.json`:        {"user@example.com", "K12"},
+		"codex-user@example.com-plus.json":                       {"", ""},
+		"logical-auth-id":                                        {"", ""},
+	}
+	for authID, want := range tests {
+		email, plan := parseAuthDisplay(authID)
+		if email != want[0] || plan != want[1] {
+			t.Errorf("parseAuthDisplay(%q) = (%q, %q), want (%q, %q)", authID, email, plan, want[0], want[1])
+		}
+	}
+}
+
 func TestParseReportRangeMonthUsesConfiguredTimezone(t *testing.T) {
 	location, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {

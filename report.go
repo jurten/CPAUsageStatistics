@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type reportResponse struct {
@@ -64,14 +65,16 @@ type usageTotals struct {
 }
 
 type accountStats struct {
-	AuthID    string      `json:"auth_id"`
-	AuthIndex string      `json:"auth_index,omitempty"`
-	AuthType  string      `json:"auth_type,omitempty"`
-	Providers []string    `json:"providers"`
-	Models    []string    `json:"models"`
-	Usage     usageTotals `json:"usage"`
-	providers map[string]struct{}
-	models    map[string]struct{}
+	AuthID       string      `json:"auth_id"`
+	DisplayEmail string      `json:"display_email,omitempty"`
+	DisplayPlan  string      `json:"display_plan,omitempty"`
+	AuthIndex    string      `json:"auth_index,omitempty"`
+	AuthType     string      `json:"auth_type,omitempty"`
+	Providers    []string    `json:"providers"`
+	Models       []string    `json:"models"`
+	Usage        usageTotals `json:"usage"`
+	providers    map[string]struct{}
+	models       map[string]struct{}
 }
 
 type modelStats struct {
@@ -129,8 +132,9 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 		addUsage(&response.Totals, event, estimate, cfg.USDToCNY)
 		account := accounts[accountKey]
 		if account == nil {
+			displayEmail, displayPlan := parseAuthDisplay(accountKey)
 			account = &accountStats{
-				AuthID: accountKey, AuthIndex: event.AuthIndex, AuthType: event.AuthType,
+				AuthID: accountKey, DisplayEmail: displayEmail, DisplayPlan: displayPlan, AuthIndex: event.AuthIndex, AuthType: event.AuthType,
 				providers: make(map[string]struct{}), models: make(map[string]struct{}),
 			}
 			accounts[accountKey] = account
@@ -195,6 +199,32 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 	}
 	sortReport(&response)
 	return response, nil
+}
+
+func parseAuthDisplay(authID string) (email string, plan string) {
+	authID = strings.TrimSpace(authID)
+	if authID == "" {
+		return "", ""
+	}
+	base := authID
+	if separator := strings.LastIndexAny(base, `/\`); separator >= 0 {
+		base = base[separator+1:]
+	}
+	if len(base) <= len(".json") || !strings.EqualFold(base[len(base)-len(".json"):], ".json") {
+		return "", ""
+	}
+	parts := strings.Split(base[:len(base)-len(".json")], "-")
+	if len(parts) < 4 {
+		return "", ""
+	}
+	email = strings.Join(parts[2:len(parts)-1], "-")
+	plan = strings.TrimSpace(parts[len(parts)-1])
+	if !strings.Contains(email, "@") || plan == "" {
+		return "", ""
+	}
+	planRunes := []rune(plan)
+	planRunes[0] = unicode.ToUpper(planRunes[0])
+	return email, string(planRunes)
 }
 
 func parseReportRange(query url.Values, location *time.Location, now time.Time) (reportRange, error) {
