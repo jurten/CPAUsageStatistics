@@ -64,14 +64,12 @@
     .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); }
     .dot.online { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); }
     .toolbar { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin-top: 18px; }
-    input, select, button {
+    select, button {
       height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text);
       background: var(--panel); padding: 0 11px; font: inherit; outline: none;
       transition: border-color .16s ease, background .16s ease, color .16s ease;
     }
-    input { width: 220px; }
-    input::placeholder { color: var(--subtle); }
-    input:focus, select:focus { border-color: var(--brand-hover); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent); }
+    select:focus { border-color: var(--brand-hover); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent); }
     button { cursor: pointer; font-weight: 600; }
     button:hover { border-color: var(--brand-hover); background: var(--panel-alt); }
     button.primary { background: var(--brand); border-color: var(--brand); color: white; }
@@ -79,7 +77,7 @@
     button:disabled { opacity: .55; cursor: wait; }
     .alert { display: none; margin-bottom: 16px; padding: 10px 12px; border-radius: 8px; color: var(--danger); background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent); }
     .alert.visible { display: block; }
-    .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
     .card, .panel { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
     .card { border-radius: 12px; padding: 16px; }
     .card .label { color: var(--muted); font-size: 12px; }
@@ -106,6 +104,9 @@
     tbody tr:last-child td { border-bottom: 0; }
     tbody tr:hover { background: var(--brand-soft); }
     .account { max-width: 330px; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+    .usage-cell { line-height: 1.35; }
+    .usage-primary { color: var(--text); }
+    .usage-secondary { margin-top: 4px; color: var(--muted); font-size: 11px; }
     .muted { color: var(--muted); font-size: 12px; }
     .missing { color: var(--warn); }
     .empty { padding: 34px 18px; text-align: center; color: var(--muted); }
@@ -118,7 +119,6 @@
       .shell { width: min(calc(100% - 32px), 1280px); padding-top: 82px; }
       .toolbar { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .toolbar > * { width: 100%; min-width: 0; }
-      .toolbar input, .toolbar select { grid-column: 1 / -1; }
     }
     @media (max-width: 560px) {
       .shell { width: min(calc(100% - 24px), 1280px); }
@@ -132,17 +132,19 @@
       <div>
         <h1>CPA 账号用量</h1>
         <p>按认证文件归集 Token，并估算美元与人民币等效 API 成本</p>
-        <div class="badge"><span id="status-dot" class="dot"></span><span id="status-text">请输入 Management Key</span></div>
+        <div class="badge"><span id="status-dot" class="dot"></span><span id="status-text">正在复用面板凭据</span></div>
       </div>
       <div class="toolbar">
-        <input id="management-key" type="password" autocomplete="off" placeholder="Management Key" aria-label="Management Key">
-        <button id="connect" class="primary">连接</button>
         <select id="range" aria-label="统计范围">
           <option value="24h">最近 24 小时</option>
           <option value="7d" selected>最近 7 天</option>
           <option value="30d">最近 30 天</option>
           <option value="month">本月</option>
           <option value="all">全部</option>
+        </select>
+        <select id="currency" aria-label="显示币种">
+          <option value="USD" selected>美元（USD）</option>
+          <option value="CNY">人民币（CNY）</option>
         </select>
         <button id="refresh">刷新</button>
         <button id="sync-prices">同步价格</button>
@@ -152,15 +154,14 @@
     <div id="alert" class="alert" role="alert"></div>
 
     <section class="cards" aria-label="用量概览">
-      <article class="card"><div class="label">等效成本（USD）</div><div id="total-usd" class="value">—</div><div id="usd-sub" class="sub">当前价格簿估算</div></article>
-      <article class="card"><div class="label">等效成本（CNY）</div><div id="total-cny" class="value">—</div><div id="cny-sub" class="sub">固定汇率换算</div></article>
+      <article class="card"><div id="total-cost-label" class="label">等效成本（USD）</div><div id="total-cost" class="value">—</div><div id="cost-sub" class="sub">当前价格簿估算</div></article>
       <article class="card"><div class="label">总 Token</div><div id="total-tokens" class="value">—</div><div id="token-sub" class="sub">输入 + 输出</div></article>
       <article class="card"><div class="label">请求</div><div id="requests" class="value">—</div><div id="request-sub" class="sub">含失败请求</div></article>
     </section>
 
     <section class="grid">
       <article class="panel">
-        <div class="panel-head"><h2>每日成本趋势</h2><span id="trend-caption" class="muted">—</span></div>
+        <div class="panel-head"><h2 id="trend-title">每日成本趋势（USD）</h2><span id="trend-caption" class="muted">—</span></div>
         <div class="panel-body"><div id="trend" class="trend"><div class="empty">连接后显示趋势</div></div></div>
       </article>
       <article class="panel">
@@ -178,8 +179,8 @@
       <div class="panel-head"><h2>认证文件</h2><span id="account-count" class="muted">0 个账号</span></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>认证文件 / AuthID</th><th>提供方 / 模型</th><th>请求</th><th>失败</th><th>输入 Token</th><th>输出 Token</th><th>缓存读取</th><th>总 Token</th><th>USD</th><th>CNY</th><th>覆盖率</th></tr></thead>
-          <tbody id="accounts"><tr><td colspan="11" class="empty">连接后显示账号用量</td></tr></tbody>
+          <thead><tr><th>认证文件 / AuthID</th><th>提供方 / 模型</th><th>请求</th><th>失败</th><th>Token 用量</th><th>总 Token</th><th id="amount-header">金额（USD）</th><th>覆盖率</th></tr></thead>
+          <tbody id="accounts"><tr><td colspan="8" class="empty">正在连接并加载账号用量</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -194,7 +195,7 @@
       </div>
     </section>
 
-    <footer id="footer-note">Management Key 仅保存在当前页面内存中，刷新页面后即清除。</footer>
+    <footer id="footer-note">正在安全复用 CPA Management Center 的登录凭据。</footer>
   </main>
   <script>
     (() => {
@@ -245,6 +246,7 @@
       const apiBase = '/v0/management/plugins/' + encodeURIComponent(pluginId);
       let managementKey = '';
       let loading = false;
+      let latestReport = null;
 
       const usd = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 4 });
       const cny = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -262,10 +264,48 @@
       }
       function setLoading(value) {
         loading = value;
-        for (const id of ['connect', 'refresh', 'sync-prices']) byId(id).disabled = value;
+        for (const id of ['refresh', 'sync-prices']) byId(id).disabled = value;
+      }
+      function decodeStoredValue(raw) {
+        if (!raw) return null;
+        let value = raw;
+        if (value.startsWith('enc::v1::')) {
+          try {
+            const encrypted = Uint8Array.from(atob(value.slice(9)), char => char.charCodeAt(0));
+            const key = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' + location.host + '|' + navigator.userAgent);
+            const decoded = new Uint8Array(encrypted.length);
+            for (let index = 0; index < encrypted.length; index += 1) decoded[index] = encrypted[index] ^ key[index % key.length];
+            value = new TextDecoder().decode(decoded);
+          } catch (_) {
+            return null;
+          }
+        }
+        try {
+          return JSON.parse(value);
+        } catch (_) {
+          return value;
+        }
+      }
+      function readStoredManagementKey() {
+        try {
+          const persisted = decodeStoredValue(localStorage.getItem('cli-proxy-auth'));
+          const current = persisted && typeof persisted === 'object' && persisted.state ? persisted.state.managementKey : '';
+          if (typeof current === 'string' && current.trim()) return current.trim();
+          const legacy = decodeStoredValue(localStorage.getItem('managementKey'));
+          return typeof legacy === 'string' ? legacy.trim() : '';
+        } catch (_) {
+          return '';
+        }
+      }
+      function ensureManagementKey() {
+        if (managementKey) return;
+        managementKey = readStoredManagementKey();
+        if (!managementKey) {
+          throw new Error('未读取到面板凭据。请退出 CPA Management Center 后重新登录，并勾选“记住密码”。');
+        }
       }
       async function api(path, options = {}) {
-        if (!managementKey) throw new Error('请先输入 Management Key 并连接');
+        ensureManagementKey();
         const headers = new Headers(options.headers || {});
         headers.set('Authorization', 'Bearer ' + managementKey);
         if (options.body) headers.set('Content-Type', 'application/json');
@@ -273,7 +313,8 @@
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
           const message = payload && payload.error && payload.error.message;
-          throw new Error(message || (response.status === 401 ? 'Management Key 无效' : '请求失败：HTTP ' + response.status));
+          if (response.status === 401) managementKey = '';
+          throw new Error(message || (response.status === 401 ? '面板保存的 Management Key 已失效，请重新登录 CPA Management Center' : '请求失败：HTTP ' + response.status));
         }
         return payload;
       }
@@ -284,6 +325,24 @@
         if (title) cell.title = title;
         row.appendChild(cell);
       }
+      function tokenUsageCell(row, usage) {
+        const cell = document.createElement('td');
+        cell.className = 'usage-cell';
+        const primary = document.createElement('div');
+        primary.className = 'usage-primary';
+        primary.textContent = '输入 ' + compact.format(usage.input_tokens) + ' / 输出 ' + compact.format(usage.output_tokens);
+        const secondary = document.createElement('div');
+        secondary.className = 'usage-secondary';
+        secondary.textContent = '缓存 ' + compact.format(usage.cache_read_tokens || usage.cached_tokens || 0);
+        cell.append(primary, secondary);
+        row.appendChild(cell);
+      }
+      function selectedCurrency() {
+        return byId('currency').value === 'CNY' ? 'CNY' : 'USD';
+      }
+      function formatAmount(usdAmount, cnyAmount, rate) {
+        return selectedCurrency() === 'CNY' ? cny.format(cnyAmount ?? usdAmount * rate) : usd.format(usdAmount);
+      }
       function renderAccounts(accounts) {
         const body = byId('accounts');
         body.replaceChildren();
@@ -291,7 +350,7 @@
         if (!accounts.length) {
           const row = document.createElement('tr');
           textCell(row, '当前范围暂无用量记录', 'empty');
-          row.firstChild.colSpan = 11;
+          row.firstChild.colSpan = 8;
           body.appendChild(row);
           return;
         }
@@ -303,12 +362,9 @@
           textCell(row, modelSummary || '—', 'muted', (account.models || []).join(', '));
           textCell(row, integer.format(usage.requests));
           textCell(row, integer.format(usage.failed_requests), usage.failed_requests ? 'missing' : '');
-          textCell(row, compact.format(usage.input_tokens));
-          textCell(row, compact.format(usage.output_tokens));
-          textCell(row, compact.format(usage.cache_read_tokens || usage.cached_tokens));
+          tokenUsageCell(row, usage);
           textCell(row, compact.format(usage.total_tokens));
-          textCell(row, usd.format(usage.total_usd));
-          textCell(row, cny.format(usage.total_cny));
+          textCell(row, formatAmount(usage.total_usd, usage.total_cny, latestReport.currency.usd_to_cny));
           textCell(row, (usage.price_coverage * 100).toFixed(1) + '%', usage.price_coverage < 1 ? 'missing' : '');
           body.appendChild(row);
         }
@@ -332,7 +388,7 @@
           body.appendChild(row);
         }
       }
-      function renderTrend(series) {
+      function renderTrend(series, rate) {
         const root = byId('trend');
         root.replaceChildren();
         if (!series.length) {
@@ -342,14 +398,16 @@
           root.appendChild(empty);
           return;
         }
-        const maximum = Math.max(...series.map(item => item.usd), .000001);
+        const multiplier = selectedCurrency() === 'CNY' ? rate : 1;
+        const maximum = Math.max(...series.map(item => item.usd * multiplier), .000001);
         for (const item of series) {
           const wrap = document.createElement('div');
           wrap.className = 'bar-wrap';
-          wrap.title = item.date + ' · ' + usd.format(item.usd) + ' · ' + compact.format(item.tokens) + ' Token';
+          const amount = item.usd * multiplier;
+          wrap.title = item.date + ' · ' + formatAmount(item.usd, amount, rate) + ' · ' + compact.format(item.tokens) + ' Token';
           const bar = document.createElement('div');
           bar.className = 'bar';
-          bar.style.height = Math.max(2, item.usd / maximum * 112) + 'px';
+          bar.style.height = Math.max(2, amount / maximum * 112) + 'px';
           const label = document.createElement('div');
           label.className = 'bar-label';
           label.textContent = item.date.slice(5);
@@ -357,14 +415,25 @@
           root.appendChild(wrap);
         }
       }
-      function render(data) {
+      function renderCurrencyViews() {
+        if (!latestReport) return;
+        const data = latestReport;
         const total = data.totals;
-        byId('total-usd').textContent = usd.format(total.total_usd);
-        byId('total-cny').textContent = cny.format(total.total_cny);
+        const rate = data.currency.usd_to_cny;
+        const currency = selectedCurrency();
+        byId('total-cost-label').textContent = '等效成本（' + currency + '）';
+        byId('total-cost').textContent = formatAmount(total.total_usd, total.total_cny, rate);
+        byId('cost-sub').textContent = '输入 ' + formatAmount(total.input_usd, total.input_usd * rate, rate) + ' · 输出 ' + formatAmount(total.output_usd, total.output_usd * rate, rate);
+        byId('amount-header').textContent = '金额（' + currency + '）';
+        byId('trend-title').textContent = '每日成本趋势（' + currency + '）';
+        renderAccounts(data.accounts || []);
+        renderTrend(data.series || [], rate);
+      }
+      function render(data) {
+        latestReport = data;
+        const total = data.totals;
         byId('total-tokens').textContent = compact.format(total.total_tokens);
         byId('requests').textContent = integer.format(total.requests);
-        byId('usd-sub').textContent = '输入 ' + usd.format(total.input_usd) + ' · 输出 ' + usd.format(total.output_usd);
-        byId('cny-sub').textContent = '1 USD = ' + data.currency.usd_to_cny.toFixed(4) + ' CNY';
         byId('token-sub').textContent = '输入 ' + compact.format(total.input_tokens) + ' · 输出 ' + compact.format(total.output_tokens);
         byId('request-sub').textContent = '失败 ' + integer.format(total.failed_requests) + ' · 未定价 ' + integer.format(total.unpriced_requests);
         const coverage = Math.max(0, Math.min(1, total.price_coverage || 0));
@@ -372,11 +441,10 @@
         byId('coverage-bar').style.width = (coverage * 100) + '%';
         const pricing = data.pricing;
         byId('pricing-status').textContent = '价格目录 ' + integer.format(pricing.catalog_entries) + ' 项，手工覆盖 ' + integer.format(pricing.manual_entries) + ' 项' + (pricing.last_error ? '；最近错误：' + pricing.last_error : '');
-        byId('trend-caption').textContent = data.range.name + ' · ' + data.series.length + ' 天';
-        byId('footer-note').textContent = data.billing_disclaimer + ' Management Key 仅保存在当前页面内存中。';
-        renderAccounts(data.accounts || []);
+        byId('trend-caption').textContent = data.range.name + ' · ' + data.series.length + ' 天 · 1 USD = ' + data.currency.usd_to_cny.toFixed(4) + ' CNY';
+        byId('footer-note').textContent = data.billing_disclaimer + ' Management Key 由 CPA 面板自动提供，插件不会另行持久化。';
         renderMissing(data.missing_prices || []);
-        renderTrend(data.series || []);
+        renderCurrencyViews();
       }
       async function load() {
         if (loading) return;
@@ -393,16 +461,9 @@
           setLoading(false);
         }
       }
-      byId('connect').addEventListener('click', () => {
-        managementKey = byId('management-key').value.trim();
-        byId('management-key').value = '';
-        load();
-      });
-      byId('management-key').addEventListener('keydown', event => {
-        if (event.key === 'Enter') byId('connect').click();
-      });
       byId('refresh').addEventListener('click', load);
-      byId('range').addEventListener('change', () => { if (managementKey) load(); });
+      byId('range').addEventListener('change', load);
+      byId('currency').addEventListener('change', renderCurrencyViews);
       byId('sync-prices').addEventListener('click', async () => {
         if (loading) return;
         setLoading(true);
@@ -416,6 +477,7 @@
           setLoading(false);
         }
       });
+      load();
     })();
   </script>
 </body>

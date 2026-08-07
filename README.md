@@ -13,7 +13,7 @@
 - 能力通过 JSON RPC 注册；本插件声明 `usage_plugin` 和 `management_api`。
 - 每次请求完成后，`usage.handle` 会收到 Provider、Model、`AuthID`、`AuthIndex`、失败状态、延迟以及细分 Token。
 - 文件认证的 `AuthID` 是相对 `auth-dir` 的认证文件路径，因此可直接作为“每个认证文件”的稳定统计键；没有文件 ID 时才回退到 `AuthIndex`。
-- 插件 JSON API 挂在 CPA 已有的 `/v0/management/` 下，由 Management Key 统一鉴权；浏览器资源本身不包含统计数据，页面只在用户输入 Key 后读取受保护 API。
+- 插件 JSON API 挂在 CPA 已有的 `/v0/management/` 下，由 Management Key 统一鉴权；浏览器资源本身不包含统计数据，页面自动复用 Management Center 保存的 Key 后读取受保护 API。
 
 CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需要为了本插件额外开启。
 
@@ -26,7 +26,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 - 可从 `models.dev` 自动同步价格并缓存；手工价格和 glob 规则优先。
 - 价格缺失单独列出，不会把未知模型悄悄按 0 美元处理。
 - 同时返回 USD 和 CNY；CNY 使用配置中的固定汇率，报表会显示该汇率。
-- 内置中文仪表盘，Management Key 只保存在当前页面内存中。
+- 内置中文仪表盘，自动复用面板凭据并支持 USD/CNY 一键切换；插件不会另行持久化 Management Key。
 - 在 CPA 插件管理页声明数据文件、保留时间、写入队列、汇率、时区、价格和 Provider 映射等可视化配置字段。
 - 不持久化客户端 API Key、认证文件内容、响应正文或上游错误正文。
 
@@ -122,7 +122,9 @@ make preview
            cache_file: "./data/cpa-usage-statistics-prices.json"
    ```
 
-3. 重启或重新加载 CPA。打开 Management Center 的“账号用量”，输入 Management Key 后连接。
+3. 重启或重新加载 CPA。打开 Management Center 的“账号用量”，页面会自动复用面板凭据并加载数据。
+
+登录时需要勾选“记住密码”，让同源插件页面读取面板自己的混淆存储；如果未勾选，Key 只存在 Management Center 的运行内存中，插件在不修改面板的前提下无法安全取得。Key 只进入请求头和当前页面内存，不会写入插件自己的存储、URL 或日志。
 
 > 管理页只有在全局 `plugins.enabled: true` 且该插件的 `enabled: true` 后才会加载动态库注册信息；未注册时名称会回退为文件 ID，配置字段也不会显示。
 

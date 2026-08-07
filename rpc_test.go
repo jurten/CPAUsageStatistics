@@ -96,3 +96,24 @@ func TestManagementRegistrationDeclaresDashboardDescription(t *testing.T) {
 		t.Fatalf("resource = %#v", resource)
 	}
 }
+
+func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
+	dashboard := string(dashboardHTML)
+	for _, expected := range []string{
+		"localStorage.getItem('cli-proxy-auth')",
+		"id=\"currency\"",
+		"Token 用量",
+		"金额（USD）",
+		"输入 ' + compact.format(usage.input_tokens) + ' / 输出 '",
+		"缓存 ' + compact.format",
+	} {
+		if !strings.Contains(dashboard, expected) {
+			t.Fatalf("dashboard missing %q", expected)
+		}
+	}
+	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "colspan=\"11\""} {
+		if strings.Contains(dashboard, removed) {
+			t.Fatalf("dashboard still contains %q", removed)
+		}
+	}
+}
