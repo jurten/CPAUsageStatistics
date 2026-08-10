@@ -42,19 +42,21 @@ func TestRegistrationDeclaresUsageAndManagementCapabilities(t *testing.T) {
 	}
 
 	fields, ok := metadata["ConfigFields"].([]any)
-	if !ok || len(fields) != 9 {
+	if !ok || len(fields) != 11 {
 		t.Fatalf("config fields = %#v", metadata["ConfigFields"])
 	}
 	wantTypes := map[string]string{
-		"data_file":              "string",
-		"retention_days":         "integer",
-		"queue_size":             "integer",
-		"flush_interval_seconds": "integer",
-		"include_non_generation": "boolean",
-		"usd_to_cny":             "number",
-		"timezone":               "string",
-		"pricing":                "object",
-		"provider_aliases":       "object",
+		"data_file":                   "string",
+		"retention_days":              "integer",
+		"queue_size":                  "integer",
+		"flush_interval_seconds":      "integer",
+		"include_non_generation":      "boolean",
+		"cycle_tracking_enabled":      "boolean",
+		"quota_poll_interval_seconds": "integer",
+		"usd_to_cny":                  "number",
+		"timezone":                    "string",
+		"pricing":                     "object",
+		"provider_aliases":            "object",
 	}
 	for _, rawField := range fields {
 		field, okField := rawField.(map[string]any)
@@ -103,6 +105,10 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 		"localStorage.getItem('cli-proxy-auth')",
 		"id=\"currency\"",
 		"id=\"auto-refresh\"",
+		"id=\"detect-cycles\"",
+		"id=\"cycle-account\"",
+		"id=\"cycles\"",
+		"/cycles/refresh",
 		"account.display_email",
 		"account.display_plan",
 		"plan-badge",

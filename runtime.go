@@ -13,6 +13,7 @@ type pluginRuntime struct {
 	config         pluginConfig
 	store          *usageStore
 	prices         *priceManager
+	quotaMonitor   *quotaMonitor
 	activePluginID string
 }
 
@@ -26,6 +27,7 @@ func (r *pluginRuntime) configure(raw []byte) error {
 	r.mu.RLock()
 	oldStore := r.store
 	oldPrices := r.prices
+	oldQuotaMonitor := r.quotaMonitor
 	r.mu.RUnlock()
 	newStore := oldStore
 	if newStore == nil || newStore.path != cfg.DataFile {
@@ -41,11 +43,16 @@ func (r *pluginRuntime) configure(raw []byte) error {
 		}
 		return fmt.Errorf("初始化价格目录失败: %w", err)
 	}
+	newQuotaMonitor := newQuotaMonitor(cfg, newStore, nativeHostRPCClient{})
 	r.mu.Lock()
 	r.config = cfg
 	r.store = newStore
 	r.prices = newPrices
+	r.quotaMonitor = newQuotaMonitor
 	r.mu.Unlock()
+	if oldQuotaMonitor != nil {
+		oldQuotaMonitor.close()
+	}
 	if oldStore != nil && oldStore != newStore {
 		oldStore.close()
 	}
@@ -66,10 +73,10 @@ func (r *pluginRuntime) handleUsage(record usageRecord) {
 	store.enqueue(eventFromUsage(record))
 }
 
-func (r *pluginRuntime) snapshot() (pluginConfig, *usageStore, *priceManager) {
+func (r *pluginRuntime) snapshot() (pluginConfig, *usageStore, *priceManager, *quotaMonitor) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.config, r.store, r.prices
+	return r.config, r.store, r.prices, r.quotaMonitor
 }
 
 func (r *pluginRuntime) shutdown() {
@@ -78,9 +85,14 @@ func (r *pluginRuntime) shutdown() {
 	r.mu.Lock()
 	store := r.store
 	prices := r.prices
+	monitor := r.quotaMonitor
 	r.store = nil
 	r.prices = nil
+	r.quotaMonitor = nil
 	r.mu.Unlock()
+	if monitor != nil {
+		monitor.close()
+	}
 	if store != nil {
 		store.close()
 	}

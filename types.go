@@ -10,8 +10,8 @@ import (
 const (
 	pluginID          = "cpa-usage-statistics"
 	pluginName        = "CPA Usage Statistics"
-	pluginVersion     = "0.4.0"
-	pluginDescription = "按认证文件统计请求、Token、失败率、延迟及 USD/CNY 等效 API 成本。"
+	pluginVersion     = "0.5.0"
+	pluginDescription = "按认证文件和额度周期统计请求、Token 及 USD/CNY 等效 API 成本。"
 	abiVersion        = 1
 	schemaVersion     = 1
 )
@@ -122,11 +122,12 @@ type resourceRoute struct {
 }
 
 type managementRequest struct {
-	Method  string
-	Path    string
-	Headers http.Header
-	Query   url.Values
-	Body    []byte
+	Method         string
+	Path           string
+	Headers        http.Header
+	Query          url.Values
+	Body           []byte
+	HostCallbackID string `json:"host_callback_id,omitempty"`
 }
 
 type managementResponse struct {

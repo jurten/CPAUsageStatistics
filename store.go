@@ -15,7 +15,11 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-var usageEventsBucket = []byte("usage_events_v1")
+var (
+	usageEventsBucket = []byte("usage_events_v1")
+	usageCyclesBucket = []byte("usage_cycles_v1")
+	quotaStatesBucket = []byte("quota_states_v1")
+)
 
 type usageEvent struct {
 	Provider            string        `json:"provider,omitempty"`
@@ -57,6 +61,7 @@ type usageStore struct {
 	written       atomic.Uint64
 	lastWriteUnix atomic.Int64
 	errorMu       sync.RWMutex
+	cycleMu       sync.Mutex
 	lastError     string
 }
 
@@ -80,8 +85,12 @@ func openUsageStore(cfg pluginConfig) (*usageStore, error) {
 		return nil, fmt.Errorf("打开用量数据库失败: %w", err)
 	}
 	if err = db.Update(func(tx *bolt.Tx) error {
-		_, createErr := tx.CreateBucketIfNotExists(usageEventsBucket)
-		return createErr
+		for _, name := range [][]byte{usageEventsBucket, usageCyclesBucket, quotaStatesBucket} {
+			if _, createErr := tx.CreateBucketIfNotExists(name); createErr != nil {
+				return createErr
+			}
+		}
+		return nil
 	}); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("初始化用量数据库失败: %w", err)
@@ -350,6 +359,20 @@ func (s *usageStore) pruneExpired(now time.Time) error {
 				break
 			}
 			if err := cursor.Delete(); err != nil {
+				return err
+			}
+		}
+		cycles := tx.Bucket(usageCyclesBucket)
+		if cycles == nil {
+			return nil
+		}
+		cycleCursor := cycles.Cursor()
+		for key, value := cycleCursor.First(); key != nil; key, value = cycleCursor.Next() {
+			var cycle usageCycleRecord
+			if json.Unmarshal(value, &cycle) != nil || cycle.EndedAt.IsZero() || !cycle.EndedAt.Before(cutoff) {
+				continue
+			}
+			if err := cycleCursor.Delete(); err != nil {
 				return err
 			}
 		}

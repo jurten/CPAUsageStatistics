@@ -1,0 +1,441 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const codexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
+
+type hostAuthFileEntry struct {
+	ID          string `json:"id,omitempty"`
+	AuthIndex   string `json:"auth_index,omitempty"`
+	Name        string `json:"name"`
+	Type        string `json:"type,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Disabled    bool   `json:"disabled,omitempty"`
+	RuntimeOnly bool   `json:"runtime_only,omitempty"`
+}
+
+type hostAuthListResponse struct {
+	Files []hostAuthFileEntry `json:"files"`
+}
+
+type hostAuthGetResponse struct {
+	AuthIndex string          `json:"auth_index"`
+	Name      string          `json:"name,omitempty"`
+	JSON      json.RawMessage `json:"json"`
+}
+
+type hostHTTPResponse struct {
+	StatusCode int
+	Headers    http.Header
+	Body       []byte
+}
+
+type quotaMonitorStatus struct {
+	Enabled             bool      `json:"enabled"`
+	Provider            string    `json:"provider"`
+	PollIntervalSeconds int       `json:"poll_interval_seconds"`
+	LastPollAt          time.Time `json:"last_poll_at,omitempty"`
+	LastSuccessAt       time.Time `json:"last_success_at,omitempty"`
+	AccountsObserved    int       `json:"accounts_observed"`
+	LastError           string    `json:"last_error,omitempty"`
+}
+
+type quotaMonitor struct {
+	client       hostRPCClient
+	store        *usageStore
+	pollInterval time.Duration
+	stop         chan struct{}
+	done         chan struct{}
+	stopOnce     sync.Once
+	pollMu       sync.Mutex
+	statusMu     sync.RWMutex
+	status       quotaMonitorStatus
+}
+
+func newQuotaMonitor(cfg pluginConfig, store *usageStore, client hostRPCClient) *quotaMonitor {
+	interval := time.Duration(cfg.QuotaPollIntervalSec) * time.Second
+	monitor := &quotaMonitor{
+		client: client, store: store, pollInterval: interval, stop: make(chan struct{}), done: make(chan struct{}),
+		status: quotaMonitorStatus{Enabled: cfg.CycleTrackingEnabled, Provider: "codex", PollIntervalSeconds: cfg.QuotaPollIntervalSec},
+	}
+	if cfg.CycleTrackingEnabled {
+		go monitor.loop()
+	} else {
+		close(monitor.done)
+	}
+	return monitor
+}
+
+func (m *quotaMonitor) loop() {
+	defer close(m.done)
+	m.poll("", time.Now().UTC())
+	ticker := time.NewTicker(m.pollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			m.poll("", time.Now().UTC())
+		case <-m.stop:
+			return
+		}
+	}
+}
+
+func (m *quotaMonitor) poll(hostCallbackID string, now time.Time) error {
+	if m == nil || m.client == nil || m.store == nil {
+		return errors.New("额度周期监视器尚未初始化")
+	}
+	m.pollMu.Lock()
+	defer m.pollMu.Unlock()
+	var authList hostAuthListResponse
+	if err := m.client.Call(methodHostAuthList, map[string]any{}, &authList); err != nil {
+		m.updateStatus(now, 0, err)
+		return err
+	}
+	observed := 0
+	var pollErrors []error
+	for _, auth := range authList.Files {
+		provider := strings.ToLower(strings.TrimSpace(auth.Provider))
+		if provider == "" {
+			provider = strings.ToLower(strings.TrimSpace(auth.Type))
+		}
+		if provider != "codex" || auth.Disabled || auth.RuntimeOnly || strings.TrimSpace(auth.AuthIndex) == "" {
+			continue
+		}
+		account, snapshot, err := m.fetchCodexSnapshot(auth, hostCallbackID, now)
+		if err != nil {
+			pollErrors = append(pollErrors, fmt.Errorf("%s: %w", valueOrUnknown(auth.Name), err))
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = m.store.recordQuotaObservation(ctx, account, snapshot, m.pollInterval)
+		cancel()
+		if err != nil {
+			pollErrors = append(pollErrors, fmt.Errorf("%s: %w", valueOrUnknown(auth.Name), err))
+			continue
+		}
+		observed++
+	}
+	err := errors.Join(pollErrors...)
+	m.updateStatus(now, observed, err)
+	return err
+}
+
+func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID string, now time.Time) (quotaAccount, quotaSnapshot, error) {
+	var authFile hostAuthGetResponse
+	if err := m.client.Call(methodHostAuthGet, map[string]any{"auth_index": auth.AuthIndex}, &authFile); err != nil {
+		return quotaAccount{}, quotaSnapshot{}, err
+	}
+	var document map[string]any
+	if err := json.Unmarshal(authFile.JSON, &document); err != nil {
+		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("认证文件 JSON 无效: %w", err)
+	}
+	accessToken := nestedString(document, "access_token")
+	if accessToken == "" {
+		accessToken = nestedString(document, "token_data", "access_token")
+	}
+	if accessToken == "" {
+		return quotaAccount{}, quotaSnapshot{}, errors.New("认证文件缺少 access_token")
+	}
+	accountID := nestedString(document, "account_id")
+	if accountID == "" {
+		accountID = nestedString(document, "token_data", "account_id")
+	}
+	if accountID == "" {
+		accountID = accountIDFromJWT(nestedString(document, "id_token"))
+	}
+	headers := http.Header{
+		"Authorization": {"Bearer " + accessToken},
+		"Accept":        {"application/json"},
+		"Content-Type":  {"application/json"},
+		"User-Agent":    {"codex_cli_rs/0.76.0 (Debian 13.0.0; x86_64) WindowsTerminal"},
+	}
+	if accountID != "" {
+		headers.Set("Chatgpt-Account-Id", accountID)
+	}
+	request := map[string]any{
+		"host_callback_id": hostCallbackID,
+		"method":           http.MethodGet,
+		"url":              codexUsageURL,
+		"headers":          headers,
+	}
+	var response hostHTTPResponse
+	if err := m.client.Call(methodHostHTTPDo, request, &response); err != nil {
+		return quotaAccount{}, quotaSnapshot{}, err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("Codex 额度接口返回 HTTP %d", response.StatusCode)
+	}
+	snapshot, err := parseCodexQuotaSnapshot(response.Body, now)
+	if err != nil {
+		return quotaAccount{}, quotaSnapshot{}, err
+	}
+	name := strings.TrimSpace(auth.Name)
+	if name == "" {
+		name = strings.TrimSpace(authFile.Name)
+	}
+	account := quotaAccount{AuthID: strings.TrimSpace(auth.ID), AuthIndex: auth.AuthIndex, Name: name, Provider: "codex"}
+	if account.AuthID == "" {
+		account.AuthID = name
+	}
+	return account, snapshot, nil
+}
+
+func (m *quotaMonitor) updateStatus(now time.Time, observed int, err error) {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	m.status.LastPollAt = now.UTC()
+	m.status.AccountsObserved = observed
+	if observed > 0 {
+		m.status.LastSuccessAt = now.UTC()
+	}
+	if err != nil {
+		m.status.LastError = err.Error()
+	} else {
+		m.status.LastError = ""
+	}
+}
+
+func (m *quotaMonitor) snapshotStatus() quotaMonitorStatus {
+	if m == nil {
+		return quotaMonitorStatus{Provider: "codex"}
+	}
+	m.statusMu.RLock()
+	defer m.statusMu.RUnlock()
+	return m.status
+}
+
+func (m *quotaMonitor) close() {
+	if m == nil {
+		return
+	}
+	m.stopOnce.Do(func() { close(m.stop) })
+	<-m.done
+}
+
+func parseCodexQuotaSnapshot(raw []byte, observedAt time.Time) (quotaSnapshot, error) {
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return quotaSnapshot{}, fmt.Errorf("解析 Codex 额度响应失败: %w", err)
+	}
+	snapshot := quotaSnapshot{ObservedAt: observedAt.UTC()}
+	appendLimitWindows(&snapshot.Windows, "codex", firstMap(payload, "rate_limit", "rateLimit"), observedAt)
+	appendLimitWindows(&snapshot.Windows, "code-review", firstMap(payload, "code_review_rate_limit", "codeReviewRateLimit"), observedAt)
+	additional := firstSlice(payload, "additional_rate_limits", "additionalRateLimits")
+	for index, item := range additional {
+		record, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		name := firstString(record, "metered_feature", "meteredFeature", "limit_name", "limitName")
+		if name == "" {
+			name = fmt.Sprintf("additional-%d", index+1)
+		}
+		appendLimitWindows(&snapshot.Windows, "additional-"+normalizeQuotaID(name), firstMap(record, "rate_limit", "rateLimit"), observedAt)
+	}
+	if len(snapshot.Windows) == 0 {
+		return quotaSnapshot{}, errors.New("Codex 额度响应中没有可观测的 reset_at 窗口")
+	}
+	sort.Slice(snapshot.Windows, func(i, j int) bool { return snapshot.Windows[i].ID < snapshot.Windows[j].ID })
+	return snapshot, nil
+}
+
+func appendLimitWindows(target *[]quotaWindowSnapshot, prefix string, limit map[string]any, observedAt time.Time) {
+	if limit == nil {
+		return
+	}
+	for _, item := range []struct {
+		keys []string
+		role string
+	}{
+		{[]string{"primary_window", "primaryWindow"}, "primary"},
+		{[]string{"secondary_window", "secondaryWindow"}, "secondary"},
+	} {
+		window := firstMap(limit, item.keys...)
+		if window == nil {
+			continue
+		}
+		resetAt := quotaResetTime(window, observedAt)
+		if resetAt.IsZero() {
+			continue
+		}
+		used, hasUsed := firstFloat(window, "used_percent", "usedPercent")
+		var usedPointer *float64
+		if hasUsed {
+			used = math.Max(0, math.Min(100, used))
+			usedPointer = &used
+		}
+		seconds, _ := firstFloat(window, "limit_window_seconds", "limitWindowSeconds")
+		*target = append(*target, quotaWindowSnapshot{
+			ID: prefix + "." + item.role, UsedPercent: usedPointer, ResetAt: resetAt.UTC(), WindowSeconds: int64(seconds),
+		})
+	}
+}
+
+func detectQuotaResetBoundaries(previous, current quotaSnapshot, pollInterval time.Duration) []quotaResetBoundary {
+	previousWindows := make(map[string]quotaWindowSnapshot, len(previous.Windows))
+	for _, window := range previous.Windows {
+		previousWindows[window.ID] = window
+	}
+	tolerance := 2 * pollInterval
+	if tolerance < 2*time.Minute {
+		tolerance = 2 * time.Minute
+	}
+	type boundaryKey struct {
+		at     int64
+		source string
+	}
+	grouped := make(map[boundaryKey]*quotaResetBoundary)
+	for _, next := range current.Windows {
+		prior, ok := previousWindows[next.ID]
+		if !ok || prior.ResetAt.IsZero() {
+			continue
+		}
+		resetAdvanced := next.ResetAt.After(prior.ResetAt.Add(30 * time.Second))
+		usageDropped := prior.UsedPercent != nil && next.UsedPercent != nil && *next.UsedPercent < *prior.UsedPercent-0.5
+		if !resetAdvanced && !usageDropped {
+			continue
+		}
+		source := cycleResetEarly
+		boundaryAt := current.ObservedAt.UTC()
+		if !current.ObservedAt.Before(prior.ResetAt.Add(-tolerance)) {
+			source = cycleResetScheduled
+			boundaryAt = prior.ResetAt.UTC()
+		}
+		key := boundaryKey{at: boundaryAt.Unix(), source: source}
+		boundary := grouped[key]
+		if boundary == nil {
+			boundary = &quotaResetBoundary{At: boundaryAt, Source: source, Detected: current.ObservedAt.UTC()}
+			grouped[key] = boundary
+		}
+		boundary.Windows = append(boundary.Windows, next.ID)
+	}
+	boundaries := make([]quotaResetBoundary, 0, len(grouped))
+	for _, boundary := range grouped {
+		sort.Strings(boundary.Windows)
+		boundaries = append(boundaries, *boundary)
+	}
+	sort.Slice(boundaries, func(i, j int) bool { return boundaries[i].At.Before(boundaries[j].At) })
+	return boundaries
+}
+
+func quotaResetTime(window map[string]any, observedAt time.Time) time.Time {
+	if value, ok := firstFloat(window, "reset_at", "resetAt"); ok && value > 0 {
+		return time.Unix(int64(value), 0).UTC()
+	}
+	for _, key := range []string{"reset_at", "resetAt"} {
+		if raw, ok := window[key].(string); ok {
+			if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(raw)); err == nil {
+				return parsed.UTC()
+			}
+		}
+	}
+	if seconds, ok := firstFloat(window, "reset_after_seconds", "resetAfterSeconds"); ok && seconds >= 0 {
+		return observedAt.Add(time.Duration(seconds) * time.Second).UTC()
+	}
+	return time.Time{}
+}
+
+func nestedString(document map[string]any, path ...string) string {
+	var current any = document
+	for _, key := range path {
+		record, ok := current.(map[string]any)
+		if !ok {
+			return ""
+		}
+		current = record[key]
+	}
+	value, _ := current.(string)
+	return strings.TrimSpace(value)
+}
+
+func accountIDFromJWT(token string) string {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims map[string]any
+	if json.Unmarshal(raw, &claims) != nil {
+		return ""
+	}
+	if value := firstString(claims, "chatgpt_account_id", "chatgptAccountId"); value != "" {
+		return value
+	}
+	return firstString(firstMap(claims, "https://api.openai.com/auth"), "chatgpt_account_id", "chatgptAccountId")
+}
+
+func firstMap(record map[string]any, keys ...string) map[string]any {
+	for _, key := range keys {
+		if value, ok := record[key].(map[string]any); ok {
+			return value
+		}
+	}
+	return nil
+}
+
+func firstSlice(record map[string]any, keys ...string) []any {
+	for _, key := range keys {
+		if value, ok := record[key].([]any); ok {
+			return value
+		}
+	}
+	return nil
+}
+
+func firstString(record map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := record[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func firstFloat(record map[string]any, keys ...string) (float64, bool) {
+	for _, key := range keys {
+		switch value := record[key].(type) {
+		case float64:
+			if !math.IsNaN(value) && !math.IsInf(value, 0) {
+				return value, true
+			}
+		case string:
+			if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+				return parsed, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func normalizeQuotaID(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var builder strings.Builder
+	dash := false
+	for _, character := range value {
+		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
+			builder.WriteRune(character)
+			dash = false
+		} else if builder.Len() > 0 && !dash {
+			builder.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.Trim(builder.String(), "-")
+}

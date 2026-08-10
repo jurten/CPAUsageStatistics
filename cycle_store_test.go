@@ -1,0 +1,80 @@
+package main
+
+import (
+	"context"
+	"net/url"
+	"testing"
+	"time"
+)
+
+func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
+	cfg := testConfig(t)
+	store, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	now := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	account := quotaAccount{
+		AuthID: "/auth/codex-key-user@example.com-plus.json", AuthIndex: "auth-index-1",
+		Name: "codex-key-user@example.com-plus.json", Provider: "codex",
+	}
+	store.enqueue(usageEvent{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-2 * time.Hour), InputTokens: 100, TotalTokens: 100})
+	store.enqueue(usageEvent{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-30 * time.Minute), OutputTokens: 50, TotalTokens: 50})
+	initial := quotaSnapshot{
+		ObservedAt: now,
+		Windows:    []quotaWindowSnapshot{{ID: "codex.primary", ResetAt: now.Add(4 * time.Hour), WindowSeconds: 5 * 60 * 60}},
+	}
+	if err = store.recordQuotaObservation(context.Background(), account, initial, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	cycles, err := store.listCycles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cycles) != 2 {
+		t.Fatalf("initial cycles = %+v", cycles)
+	}
+	if cycles[0].StartedBy != cycleStartedInitial || !cycles[0].StartedAt.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("active initial cycle = %+v", cycles[0])
+	}
+	if cycles[1].StartedBy != cycleStartedBaseline || !cycles[1].Partial || !cycles[1].EndedAt.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("baseline cycle = %+v", cycles[1])
+	}
+	earlyAt := now.Add(10 * time.Minute)
+	early := quotaSnapshot{
+		ObservedAt: earlyAt,
+		Windows:    []quotaWindowSnapshot{{ID: "codex.primary", ResetAt: earlyAt.Add(5 * time.Hour), WindowSeconds: 5 * 60 * 60}},
+	}
+	if err = store.recordQuotaObservation(context.Background(), account, early, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	cycles, err = store.listCycles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cycles) != 3 || cycles[0].StartedBy != cycleResetEarly || !cycles[0].StartedAt.Equal(earlyAt) {
+		t.Fatalf("cycles after early reset = %+v", cycles)
+	}
+	if cycles[1].EndedBy != cycleResetEarly || !cycles[1].EndedAt.Equal(earlyAt) {
+		t.Fatalf("closed cycle = %+v", cycles[1])
+	}
+
+	prices := testPriceManager(map[string]modelPrice{
+		"openai/gpt-5.6": {Input: 5, Output: 30, AccountingMode: accountingInputIncludesCache, Source: "manual"},
+	})
+	report, err := buildCycleReport(context.Background(), url.Values{}, cfg, store, prices, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Accounts) != 1 || len(report.Accounts[0].Cycles) != 3 {
+		t.Fatalf("cycle report = %+v", report.Accounts)
+	}
+	var requests int64
+	for _, cycle := range report.Accounts[0].Cycles {
+		requests += cycle.Usage.Requests
+	}
+	if requests != 2 {
+		t.Fatalf("cycle requests = %d, want 2", requests)
+	}
+}

@@ -10,7 +10,7 @@
 
 - CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`。
 - 动态库导出 `cliproxy_plugin_init`，通过 ABI v1 返回 `call`、`free_buffer`、`shutdown` 三个函数指针。
-- 能力通过 JSON RPC 注册；本插件声明 `usage_plugin` 和 `management_api`。
+- 能力通过 JSON RPC 注册；本插件声明 `usage_plugin` 和 `management_api`，并通过只读 Host Callback 获取认证文件列表、认证信息和 Codex 官方额度快照。
 - 每次请求完成后，`usage.handle` 会收到 Provider、Model、`AuthID`、`AuthIndex`、失败状态、延迟以及细分 Token。
 - 文件认证的 `AuthID` 是相对 `auth-dir` 的认证文件路径，因此可直接作为“每个认证文件”的稳定统计键；没有文件 ID 时才回退到 `AuthIndex`。
 - 插件 JSON API 挂在 CPA 已有的 `/v0/management/` 下，由 Management Key 统一鉴权；浏览器资源本身不包含统计数据，页面自动复用 Management Center 保存的 Key 后读取受保护 API。
@@ -20,6 +20,8 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 ## 能力
 
 - 按认证文件、模型、提供方和日期统计请求、失败、输入/输出/Reasoning/缓存 Token。
+- 自动观测 Codex 主用量、Code Review 和附加额度窗口；检测到官方到期或提前刷新后结束旧周期并创建新周期。
+- 可回看每个认证文件每个周期的实际起止时间、精确 Token、请求数及 USD/CNY 等效成本；多个窗口在不同时间重置时会形成不同长度的周期。
 - 使用 BoltDB 保存逐请求用量，重启后不丢失；队列批量落盘，不阻塞模型响应。
 - 支持 OpenAI/Gemini 的“输入包含缓存”和 Anthropic 的“缓存独立计数”两种计价语义。
 - 逐请求应用上下文长度档位和 `service_tier` 价格，避免先聚合后错误套用高价档。
@@ -30,7 +32,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 - 账号列按 CPA 的 `{TYPE}-{KEY}-{EMAIL}-{PLAN}.json` 规则显示邮箱，并把首字母大写的 Plan 显示为 badge；不符合规则的逻辑 AuthID 保持原样。
 - 仪表盘支持 5 秒、10 秒、30 秒、1 分钟和 5 分钟自动刷新，默认禁用。
 - 在 CPA 插件管理页声明数据文件、保留时间、写入队列、汇率、时区、价格和 Provider 映射等可视化配置字段。
-- 不持久化客户端 API Key、认证文件内容、响应正文或上游错误正文。
+- 不持久化客户端 API Key、认证文件内容、Access Token、额度响应正文或上游错误正文；认证信息只在额度请求期间保留于内存。
 
 ## 兼容性
 
@@ -116,6 +118,8 @@ make preview
        cpa-usage-statistics:
          enabled: true
          data_file: "./data/cpa-usage-statistics.db"
+         cycle_tracking_enabled: true
+         quota_poll_interval_seconds: 60
          usd_to_cny: 7.20
          timezone: "Asia/Shanghai"
          pricing:
@@ -126,7 +130,7 @@ make preview
 
 3. 重启或重新加载 CPA。打开 Management Center 的“账号用量”，页面会自动复用面板凭据并加载数据。
 
-登录时需要勾选“记住密码”，让同源插件页面读取面板自己的混淆存储；如果未勾选，Key 只存在 Management Center 的运行内存中，插件在不修改面板的前提下无法安全取得。Key 只进入请求头和当前页面内存，不会写入插件自己的存储、URL 或日志。
+登录时需要勾选“记住密码”，让同源插件页面读取面板自己的混淆存储；如果未勾选，Key 只存在 Management Center 的运行内存中，插件在不修改面板的前提下无法安全取得。Key 只进入请求头和当前页面内存，不会写入插件自己的存储、URL 或日志。后台额度观测走 CPA 插件 Host Callback，不需要 Management Key。
 
 > 管理页只有在全局 `plugins.enabled: true` 且该插件的 `enabled: true` 后才会加载动态库注册信息；未注册时名称会回退为文件 ID，配置字段也不会显示。
 
@@ -153,6 +157,8 @@ volumes:
 
 ```text
 GET  /v0/management/plugins/cpa-usage-statistics/summary?range=7d
+GET  /v0/management/plugins/cpa-usage-statistics/cycles
+POST /v0/management/plugins/cpa-usage-statistics/cycles/refresh
 GET  /v0/management/plugins/cpa-usage-statistics/health
 POST /v0/management/plugins/cpa-usage-statistics/prices/sync
 ```
@@ -163,6 +169,21 @@ POST /v0/management/plugins/cpa-usage-statistics/prices/sync
 curl -H 'Authorization: Bearer YOUR_MANAGEMENT_KEY' \
   'http://127.0.0.1:8317/v0/management/plugins/cpa-usage-statistics/summary?range=30d'
 ```
+
+`cycles` 支持用 `auth_id` 过滤认证文件；`cycles/refresh` 会立即执行一次 Codex 额度观测，仪表盘中的“检测周期”按钮调用的就是该接口。
+
+## 周期识别规则
+
+- 只使用 Codex 官方 `https://chatgpt.com/backend-api/wham/usage` 返回的 `reset_at`、窗口长度和使用百分比，不按日历或固定时长猜测边界。
+- 上一个 `reset_at` 到期后窗口推进，周期按该时间点精确切分，并标记为“官方到期重置”。
+- 在 `reset_at` 到期前窗口提前推进，会在下一次观测时切分，并标记为“提前刷新（观测）”；这覆盖 Codex Reset Credit 主动重置，但 CPA 插件 ABI 不会直接通知按钮点击事件，所以边界精度取决于 `quota_poll_interval_seconds`。
+- 主用量、Code Review 或附加额度中任一可观测窗口刷新都会开启新周期；同一次观测中同时刷新的窗口会合并为一个边界。
+- 第一次启用周期跟踪时，插件会用 `reset_at - limit_window_seconds` 推算当前窗口起点；更早的既有请求归入“历史基线”，并明确标记其真实周期边界未知。
+- 当前实现仅对 CPA 能安全取得官方额度快照的 Codex 认证文件自动切周期。其他 Provider 的请求仍正常进入总用量报表，但不会伪造周期边界。
+
+默认每 60 秒观测一次。可在插件可视化配置中将 `quota_poll_interval_seconds` 调整到 30–3600 秒，或把 `cycle_tracking_enabled` 设为 `false` 完全关闭。每次观测会为每个启用的 Codex 认证文件增加一个只读官方额度请求。
+
+额度观测请求通过 CPA Host HTTP 发出，会使用 CPA 的全局代理配置；认证文件单独配置的代理当前不会自动绑定到这次后台观测。如果某个账号只能通过独立代理访问 `chatgpt.com`，该账号的周期观测会显示错误，但其普通请求和总用量统计不受影响。
 
 ## 计价规则
 
@@ -184,4 +205,4 @@ USD = 未缓存输入 × input
 
 ## 数据边界
 
-插件从安装启用后开始记录，不能还原此前没有持久化的历史用量。CPA 若没有从上游获得 Token 数，插件也不会猜测。对配置式 API Key 或虚拟认证记录，CPA 可能给出逻辑 `AuthID` 而不是物理文件名，报表仍会保留该 ID 并明确展示。
+插件从安装启用后开始记录，不能还原此前没有持久化的历史用量。CPA 若没有从上游获得 Token 数，插件也不会猜测。周期金额使用当前价格簿重新计算，周期请求明细和已结束周期的保留范围受 `retention_days` 约束；`0` 表示永久保留。对配置式 API Key 或虚拟认证记录，CPA 可能给出逻辑 `AuthID` 而不是物理文件名，报表仍会保留该 ID 并明确展示。

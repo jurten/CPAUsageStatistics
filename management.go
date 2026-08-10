@@ -21,6 +21,8 @@ func (r *pluginRuntime) registerManagement(request managementRegistrationRequest
 	return managementRegistrationResponse{
 		Routes: []managementRoute{
 			{Method: http.MethodGet, Path: base + "/summary", Description: "按认证文件查询 Token 和 USD/CNY 等效成本。"},
+			{Method: http.MethodGet, Path: base + "/cycles", Description: "查询每个认证文件的额度统计周期。"},
+			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "立即观测 Codex 额度并检测周期重置。"},
 			{Method: http.MethodGet, Path: base + "/health", Description: "查询持久化和价格同步状态。"},
 			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "立即从配置的 HTTPS 来源同步模型价格。"},
 		},
@@ -46,7 +48,7 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 			Body: append([]byte(nil), dashboardHTML...),
 		}
 	case strings.HasSuffix(path, "/summary") && strings.EqualFold(request.Method, http.MethodGet):
-		cfg, store, prices := r.snapshot()
+		cfg, store, prices, _ := r.snapshot()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		report, err := buildReport(ctx, request.Query, cfg, store, prices)
@@ -54,8 +56,26 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 			return jsonErrorResponse(http.StatusBadRequest, err.Error())
 		}
 		return jsonResponse(http.StatusOK, report)
+	case strings.HasSuffix(path, "/cycles/refresh") && strings.EqualFold(request.Method, http.MethodPost):
+		_, _, _, monitor := r.snapshot()
+		if monitor == nil || !monitor.snapshotStatus().Enabled {
+			return jsonErrorResponse(http.StatusServiceUnavailable, "额度周期跟踪未启用")
+		}
+		if err := monitor.poll(request.HostCallbackID, time.Now().UTC()); err != nil {
+			return jsonErrorResponse(http.StatusBadGateway, err.Error())
+		}
+		return jsonResponse(http.StatusOK, monitor.snapshotStatus())
+	case strings.HasSuffix(path, "/cycles") && strings.EqualFold(request.Method, http.MethodGet):
+		cfg, store, prices, monitor := r.snapshot()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		report, err := buildCycleReport(ctx, request.Query, cfg, store, prices, monitor)
+		if err != nil {
+			return jsonErrorResponse(http.StatusBadRequest, err.Error())
+		}
+		return jsonResponse(http.StatusOK, report)
 	case strings.HasSuffix(path, "/health") && strings.EqualFold(request.Method, http.MethodGet):
-		cfg, store, prices := r.snapshot()
+		cfg, store, prices, monitor := r.snapshot()
 		if store == nil || prices == nil {
 			return jsonErrorResponse(http.StatusServiceUnavailable, "插件尚未初始化")
 		}
@@ -63,10 +83,11 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 			"plugin":    map[string]any{"id": r.currentPluginID(), "version": pluginVersion},
 			"store":     store.status(),
 			"pricing":   prices.status(),
+			"cycles":    monitor.snapshotStatus(),
 			"reporting": map[string]any{"timezone": cfg.Timezone, "usd_to_cny": cfg.USDToCNY, "retention_days": cfg.RetentionDays},
 		})
 	case strings.HasSuffix(path, "/prices/sync") && strings.EqualFold(request.Method, http.MethodPost):
-		cfg, _, prices := r.snapshot()
+		cfg, _, prices, _ := r.snapshot()
 		if prices == nil {
 			return jsonErrorResponse(http.StatusServiceUnavailable, "价格管理器尚未初始化")
 		}

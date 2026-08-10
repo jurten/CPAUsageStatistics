@@ -26,6 +26,8 @@ type pluginConfig struct {
 	QueueSize            int               `yaml:"queue_size"`
 	FlushIntervalSeconds int               `yaml:"flush_interval_seconds"`
 	IncludeNonGeneration bool              `yaml:"include_non_generation"`
+	CycleTrackingEnabled bool              `yaml:"cycle_tracking_enabled"`
+	QuotaPollIntervalSec int               `yaml:"quota_poll_interval_seconds"`
 	USDToCNY             float64           `yaml:"usd_to_cny"`
 	Timezone             string            `yaml:"timezone"`
 	Pricing              pricingConfig     `yaml:"pricing"`
@@ -48,6 +50,8 @@ func defaultConfig() pluginConfig {
 		RetentionDays:        400,
 		QueueSize:            10_000,
 		FlushIntervalSeconds: 1,
+		CycleTrackingEnabled: true,
+		QuotaPollIntervalSec: 60,
 		USDToCNY:             7.20,
 		Timezone:             "Asia/Shanghai",
 		Pricing: pricingConfig{
@@ -102,6 +106,12 @@ func (c *pluginConfig) normalize() error {
 	}
 	if c.FlushIntervalSeconds < 1 || c.FlushIntervalSeconds > 60 {
 		return errors.New("flush_interval_seconds 必须在 1 到 60 之间")
+	}
+	if c.QuotaPollIntervalSec == 0 {
+		c.QuotaPollIntervalSec = 60
+	}
+	if c.QuotaPollIntervalSec < 30 || c.QuotaPollIntervalSec > 3600 {
+		return errors.New("quota_poll_interval_seconds 必须在 30 到 3600 之间")
 	}
 	if c.USDToCNY <= 0 || math.IsInf(c.USDToCNY, 0) || math.IsNaN(c.USDToCNY) {
 		return errors.New("usd_to_cny 必须是大于 0 的有限数值")

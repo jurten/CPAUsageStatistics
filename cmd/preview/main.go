@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"log"
@@ -16,6 +17,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	dashboard = bytes.Replace(dashboard, []byte("let managementKey = '';"), []byte("let managementKey = 'preview';"), 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/web/dashboard.html", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -25,12 +27,49 @@ func main() {
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(sampleReport())
 	})
+	mux.HandleFunc("/v0/management/plugins/cpa-usage-statistics/cycles", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(writer).Encode(sampleCycles())
+	})
+	mux.HandleFunc("/v0/management/plugins/cpa-usage-statistics/cycles/refresh", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(writer).Encode(map[string]any{"enabled": true, "accounts_observed": 1, "last_success_at": time.Now().UTC()})
+	})
 	mux.HandleFunc("/v0/management/plugins/cpa-usage-statistics/prices/sync", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"catalog_entries":3280}`))
 	})
 	log.Printf("preview: http://%s/web/dashboard.html", *address)
 	log.Fatal(http.ListenAndServe(*address, mux))
+}
+
+func sampleCycles() map[string]any {
+	now := time.Now().UTC()
+	authID := "codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json"
+	usage := func(requests, input, output, cache int64, usd float64) map[string]any {
+		return map[string]any{
+			"requests": requests, "input_tokens": input, "output_tokens": output, "cache_read_tokens": cache,
+			"total_tokens": input + output, "total_usd": usd, "total_cny": usd * 7.2, "price_coverage": 1.0,
+		}
+	}
+	return map[string]any{
+		"generated_at": now,
+		"currency":     map[string]any{"usd_to_cny": 7.2, "usd": "USD", "cny": "CNY"},
+		"timezone":     "Asia/Shanghai",
+		"monitor": map[string]any{
+			"enabled": true, "provider": "codex", "poll_interval_seconds": 60,
+			"last_poll_at": now.Add(-20 * time.Second), "last_success_at": now.Add(-20 * time.Second), "accounts_observed": 1,
+		},
+		"accounts": []any{
+			map[string]any{
+				"auth_id": authID, "auth_name": authID, "display_email": "geralddunno1058@outlook.de", "display_plan": "Plus", "provider": "codex",
+				"cycles": []any{
+					map[string]any{"id": "active", "started_at": now.Add(-85 * time.Minute), "duration_seconds": 5100, "started_by": "early_reset_observed", "status": "active", "usage": usage(37, 28_450_312, 2_801_995, 19_403_102, 58.2741)},
+					map[string]any{"id": "closed", "started_at": now.Add(-6 * time.Hour), "ended_at": now.Add(-85 * time.Minute), "duration_seconds": 17_700, "started_by": "initial_observation", "ended_by": "early_reset_observed", "status": "closed", "usage": usage(89, 63_120_445, 6_108_772, 45_203_114, 124.0368)},
+				},
+			},
+		},
+	}
 }
 
 func sampleReport() map[string]any {

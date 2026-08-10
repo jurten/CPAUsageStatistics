@@ -86,6 +86,9 @@
     .grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, .45fr); gap: 12px; margin-bottom: 12px; }
     .panel { border-radius: 12px; overflow: hidden; }
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    .panel-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+    .panel-actions select { max-width: 360px; }
+    #cycle-monitor { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .panel-body { padding: 14px 16px; }
     .trend { display: flex; align-items: flex-end; gap: 8px; min-height: 168px; overflow-x: auto; padding-top: 16px; }
     .bar-wrap { min-width: 28px; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 7px; height: 146px; }
@@ -98,6 +101,9 @@
     .notice { padding: 10px 11px; border-radius: 8px; color: var(--warn); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 24%, transparent); font-size: 12px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
+    #cycles-table { min-width: 1080px; table-layout: auto; }
+    #cycles-table th, #cycles-table td { padding-left: 10px; padding-right: 10px; }
+    #cycles-table .account { max-width: 250px; }
     th, td { padding: 11px 13px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
     th { color: var(--muted); font-size: 11px; font-weight: 650; background: var(--panel-alt); }
     th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
@@ -112,6 +118,8 @@
     .usage-secondary { margin-top: 4px; color: var(--muted); font-size: 11px; }
     .muted { color: var(--muted); font-size: 12px; }
     .missing { color: var(--warn); }
+    .cycle-badge { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); background: var(--panel-alt); font-size: 10px; font-weight: 650; }
+    .cycle-badge.active { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--line)); }
     .empty { padding: 34px 18px; text-align: center; color: var(--muted); }
     footer { margin-top: 14px; color: var(--muted); font-size: 12px; text-align: center; }
     @media (max-width: 950px) {
@@ -122,6 +130,9 @@
       .shell { width: min(calc(100% - 32px), 1280px); padding-top: 82px; }
       .toolbar { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .toolbar > * { width: 100%; min-width: 0; }
+      .panel-head { align-items: flex-start; flex-direction: column; }
+      .panel-actions { width: 100%; justify-content: space-between; }
+      .panel-actions select { flex: 1; min-width: 0; }
     }
     @media (max-width: 560px) {
       .shell { width: min(calc(100% - 24px), 1280px); }
@@ -158,6 +169,7 @@
           <option value="0" selected>自动刷新：禁用</option>
         </select>
         <button id="refresh">刷新</button>
+        <button id="detect-cycles">检测周期</button>
         <button id="sync-prices">同步价格</button>
       </div>
     </header>
@@ -192,6 +204,22 @@
         <table>
           <thead><tr><th>邮箱 / 套餐</th><th>提供方 / 模型</th><th>请求</th><th>失败</th><th>Token 用量</th><th>总 Token</th><th id="amount-header">金额（USD）</th><th>覆盖率</th></tr></thead>
           <tbody id="accounts"><tr><td colspan="8" class="empty">正在连接并加载账号用量</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:14px">
+      <div class="panel-head">
+        <h2>用量周期</h2>
+        <div class="panel-actions">
+          <select id="cycle-account" aria-label="周期认证文件"><option value="">全部认证文件</option></select>
+          <span id="cycle-monitor" class="muted">等待额度观测</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="cycles-table">
+          <thead><tr><th>邮箱 / 套餐</th><th>周期状态</th><th>起止时间</th><th>请求</th><th>Token 用量</th><th>总 Token</th><th id="cycle-amount-header">金额（USD）</th></tr></thead>
+          <tbody id="cycles"><tr><td colspan="7" class="empty">等待首次额度观测</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -258,6 +286,7 @@
       let managementKey = '';
       let loading = false;
       let latestReport = null;
+      let latestCycleReport = null;
       let autoRefreshTimer = 0;
 
       const usd = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 4 });
@@ -276,7 +305,7 @@
       }
       function setLoading(value) {
         loading = value;
-        for (const id of ['refresh', 'sync-prices']) byId(id).disabled = value;
+        for (const id of ['refresh', 'detect-cycles', 'sync-prices']) byId(id).disabled = value;
       }
       function decodeStoredValue(raw) {
         if (!raw) return null;
@@ -379,6 +408,22 @@
       function formatAmount(usdAmount, cnyAmount, rate) {
         return selectedCurrency() === 'CNY' ? cny.format(cnyAmount ?? usdAmount * rate) : usd.format(usdAmount);
       }
+      function formatDateTime(value) {
+        if (!value) return '当前';
+        const date = new Date(value);
+        const options = { hour12: false };
+        if (latestCycleReport && latestCycleReport.timezone) options.timeZone = latestCycleReport.timezone;
+        return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', options);
+      }
+      function formatDuration(seconds) {
+        seconds = Math.max(0, Number(seconds) || 0);
+        const days = Math.floor(seconds / 86400);
+        const hours = Math.floor(seconds % 86400 / 3600);
+        const minutes = Math.floor(seconds % 3600 / 60);
+        if (days) return days + ' 天 ' + hours + ' 小时';
+        if (hours) return hours + ' 小时 ' + minutes + ' 分钟';
+        return minutes + ' 分钟';
+      }
       function renderAccounts(accounts) {
         const body = byId('accounts');
         body.replaceChildren();
@@ -424,6 +469,71 @@
           body.appendChild(row);
         }
       }
+      function cycleSourceLabel(source) {
+        return ({
+          initial_observation: '首次观测',
+          historical_baseline: '历史基线',
+          scheduled_reset: '官方到期重置',
+          early_reset_observed: '提前刷新（观测）'
+        })[source] || '额度周期';
+      }
+      function renderCycles() {
+        const data = latestCycleReport;
+        const body = byId('cycles');
+        body.replaceChildren();
+        if (!data) return;
+        const selector = byId('cycle-account');
+        const selected = selector.value;
+        selector.replaceChildren(new Option('全部认证文件', ''));
+        for (const account of data.accounts || []) {
+          const label = account.display_email ? account.display_email + (account.display_plan ? ' · ' + account.display_plan : '') : (account.auth_name || account.auth_id);
+          selector.appendChild(new Option(label, account.auth_id));
+        }
+        if ([...selector.options].some(option => option.value === selected)) selector.value = selected;
+        const accounts = (data.accounts || []).filter(account => !selector.value || account.auth_id === selector.value);
+        const rows = accounts.flatMap(account => (account.cycles || []).map(cycle => ({ account, cycle })));
+        const monitor = data.monitor || {};
+        const monitorText = monitor.enabled
+          ? (monitor.last_success_at ? '上次观测 ' + formatDateTime(monitor.last_success_at) + ' · ' + integer.format(monitor.accounts_observed || 0) + ' 个账号' : '尚未成功观测额度')
+          : '周期跟踪已禁用';
+        byId('cycle-monitor').textContent = monitorText + (monitor.last_error ? ' · ' + monitor.last_error : '');
+        byId('cycle-monitor').title = monitor.last_error || monitorText;
+        if (!rows.length) {
+          const row = document.createElement('tr');
+          textCell(row, monitor.last_error ? '尚无周期数据：' + monitor.last_error : '尚无周期数据；后台会按配置自动观测 Codex 额度', 'empty');
+          row.firstChild.colSpan = 7;
+          body.appendChild(row);
+          return;
+        }
+        for (const { account, cycle } of rows) {
+          const row = document.createElement('tr');
+          const usage = cycle.usage;
+          accountCell(row, account);
+          const stateCell = document.createElement('td');
+          const badge = document.createElement('span');
+          badge.className = 'cycle-badge' + (cycle.status === 'active' ? ' active' : '');
+          badge.textContent = cycle.status === 'active' ? '进行中' : '已结束';
+          const source = document.createElement('div');
+          source.className = 'usage-secondary';
+          source.textContent = cycleSourceLabel(cycle.started_by) + (cycle.partial ? ' · 边界未知' : '');
+          stateCell.append(badge, source);
+          row.appendChild(stateCell);
+          const rangeCell = document.createElement('td');
+          rangeCell.className = 'usage-cell';
+          const rangePrimary = document.createElement('div');
+          rangePrimary.textContent = formatDateTime(cycle.started_at) + ' → ' + formatDateTime(cycle.ended_at);
+          const rangeSecondary = document.createElement('div');
+          rangeSecondary.className = 'usage-secondary';
+          rangeSecondary.textContent = formatDuration(cycle.duration_seconds) + (cycle.ended_by ? ' · ' + cycleSourceLabel(cycle.ended_by) : '');
+          rangeCell.append(rangePrimary, rangeSecondary);
+          row.appendChild(rangeCell);
+          textCell(row, integer.format(usage.requests));
+          tokenUsageCell(row, usage);
+          textCell(row, integer.format(usage.total_tokens));
+          textCell(row, formatAmount(usage.total_usd, usage.total_cny, data.currency.usd_to_cny));
+          body.appendChild(row);
+        }
+      }
       function renderTrend(series, rate) {
         const root = byId('trend');
         root.replaceChildren();
@@ -461,9 +571,11 @@
         byId('total-cost').textContent = formatAmount(total.total_usd, total.total_cny, rate);
         byId('cost-sub').textContent = '输入 ' + formatAmount(total.input_usd, total.input_usd * rate, rate) + ' · 输出 ' + formatAmount(total.output_usd, total.output_usd * rate, rate);
         byId('amount-header').textContent = '金额（' + currency + '）';
+        byId('cycle-amount-header').textContent = '金额（' + currency + '）';
         byId('trend-title').textContent = '每日成本趋势（' + currency + '）';
         renderAccounts(data.accounts || []);
         renderTrend(data.series || [], rate);
+        renderCycles();
       }
       function render(data) {
         latestReport = data;
@@ -487,7 +599,11 @@
         setLoading(true);
         showError('');
         try {
-          const data = await api('/summary?range=' + encodeURIComponent(byId('range').value));
+          const [data, cycles] = await Promise.all([
+            api('/summary?range=' + encodeURIComponent(byId('range').value)),
+            api('/cycles')
+          ]);
+          latestCycleReport = cycles;
           render(data);
           setStatus('已连接 · ' + new Date(data.generated_at).toLocaleString('zh-CN'), true);
         } catch (error) {
@@ -510,6 +626,7 @@
       byId('refresh').addEventListener('click', load);
       byId('range').addEventListener('change', load);
       byId('currency').addEventListener('change', renderCurrencyViews);
+      byId('cycle-account').addEventListener('change', renderCycles);
       byId('auto-refresh').addEventListener('change', configureAutoRefresh);
       byId('sync-prices').addEventListener('click', async () => {
         if (loading) return;
@@ -517,6 +634,19 @@
         showError('');
         try {
           await api('/prices/sync', { method: 'POST' });
+          setLoading(false);
+          await load();
+        } catch (error) {
+          showError(error instanceof Error ? error.message : String(error));
+          setLoading(false);
+        }
+      });
+      byId('detect-cycles').addEventListener('click', async () => {
+        if (loading) return;
+        setLoading(true);
+        showError('');
+        try {
+          await api('/cycles/refresh', { method: 'POST' });
           setLoading(false);
           await load();
         } catch (error) {
