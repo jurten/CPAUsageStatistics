@@ -44,13 +44,13 @@ type hostHTTPResponse struct {
 }
 
 type quotaMonitorStatus struct {
-	Enabled             bool      `json:"enabled"`
-	Provider            string    `json:"provider"`
-	PollIntervalSeconds int       `json:"poll_interval_seconds"`
-	LastPollAt          time.Time `json:"last_poll_at,omitempty"`
-	LastSuccessAt       time.Time `json:"last_success_at,omitempty"`
-	AccountsObserved    int       `json:"accounts_observed"`
-	LastError           string    `json:"last_error,omitempty"`
+	Enabled             bool       `json:"enabled"`
+	Provider            string     `json:"provider"`
+	PollIntervalSeconds int        `json:"poll_interval_seconds"`
+	LastPollAt          *time.Time `json:"last_poll_at,omitempty"`
+	LastSuccessAt       *time.Time `json:"last_success_at,omitempty"`
+	AccountsObserved    int        `json:"accounts_observed"`
+	LastError           string     `json:"last_error,omitempty"`
 }
 
 type quotaMonitor struct {
@@ -197,10 +197,12 @@ func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID
 func (m *quotaMonitor) updateStatus(now time.Time, observed int, err error) {
 	m.statusMu.Lock()
 	defer m.statusMu.Unlock()
-	m.status.LastPollAt = now.UTC()
+	lastPollAt := now.UTC()
+	m.status.LastPollAt = &lastPollAt
 	m.status.AccountsObserved = observed
 	if observed > 0 {
-		m.status.LastSuccessAt = now.UTC()
+		lastSuccessAt := now.UTC()
+		m.status.LastSuccessAt = &lastSuccessAt
 	}
 	if err != nil {
 		m.status.LastError = err.Error()

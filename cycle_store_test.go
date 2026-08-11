@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/url"
 	"testing"
 	"time"
@@ -71,10 +73,27 @@ func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
 		t.Fatalf("cycle report = %+v", report.Accounts)
 	}
 	var requests int64
+	var activeFound bool
 	for _, cycle := range report.Accounts[0].Cycles {
 		requests += cycle.Usage.Requests
+		if cycle.Status == "active" {
+			activeFound = true
+			if cycle.EndedAt != nil {
+				t.Fatalf("active cycle ended_at = %v, want nil", cycle.EndedAt)
+			}
+		}
 	}
 	if requests != 2 {
 		t.Fatalf("cycle requests = %d, want 2", requests)
+	}
+	if !activeFound {
+		t.Fatal("cycle report has no active cycle")
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("0001-01-01")) {
+		t.Fatalf("cycle report contains zero time: %s", raw)
 	}
 }

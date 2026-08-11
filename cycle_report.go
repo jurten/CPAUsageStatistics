@@ -34,11 +34,11 @@ type accountCycleStats struct {
 type cycleStats struct {
 	ID              string      `json:"id"`
 	StartedAt       time.Time   `json:"started_at"`
-	EndedAt         time.Time   `json:"ended_at,omitempty"`
+	EndedAt         *time.Time  `json:"ended_at,omitempty"`
 	DurationSeconds int64       `json:"duration_seconds"`
 	StartedBy       string      `json:"started_by"`
 	EndedBy         string      `json:"ended_by,omitempty"`
-	ResetDetectedAt time.Time   `json:"reset_detected_at,omitempty"`
+	ResetDetectedAt *time.Time  `json:"reset_detected_at,omitempty"`
 	TriggerWindows  []string    `json:"trigger_windows,omitempty"`
 	Partial         bool        `json:"partial,omitempty"`
 	Status          string      `json:"status"`
@@ -88,10 +88,20 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 			end = now
 			status = "active"
 		}
+		var endedAt *time.Time
+		if !cycle.EndedAt.IsZero() {
+			value := cycle.EndedAt
+			endedAt = &value
+		}
+		var resetDetectedAt *time.Time
+		if !cycle.ResetDetectedAt.IsZero() {
+			value := cycle.ResetDetectedAt
+			resetDetectedAt = &value
+		}
 		item := cycleStats{
-			ID: cycle.ID, StartedAt: cycle.StartedAt, EndedAt: cycle.EndedAt,
+			ID: cycle.ID, StartedAt: cycle.StartedAt, EndedAt: endedAt,
 			DurationSeconds: maxInt64(0, int64(end.Sub(cycle.StartedAt)/time.Second)),
-			StartedBy:       cycle.StartedBy, EndedBy: cycle.EndedBy, ResetDetectedAt: cycle.ResetDetectedAt,
+			StartedBy:       cycle.StartedBy, EndedBy: cycle.EndedBy, ResetDetectedAt: resetDetectedAt,
 			TriggerWindows: append([]string(nil), cycle.TriggerWindows...), Partial: cycle.Partial, Status: status,
 		}
 		account.Cycles = append(account.Cycles, item)
@@ -128,7 +138,7 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 				return nil
 			}
 			cycle := account.cyclesAsc[index]
-			if !cycle.EndedAt.IsZero() && !event.RequestedAt.Before(cycle.EndedAt) {
+			if cycle.EndedAt != nil && !event.RequestedAt.Before(*cycle.EndedAt) {
 				return nil
 			}
 			addUsage(&cycle.Usage, event, estimateCost(event, prices), cfg.USDToCNY)

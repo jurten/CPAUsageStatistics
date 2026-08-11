@@ -45,11 +45,23 @@ func main() {
 
 func sampleCycles() map[string]any {
 	now := time.Now().UTC()
-	authID := "codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json"
 	usage := func(requests, input, output, cache int64, usd float64) map[string]any {
 		return map[string]any{
 			"requests": requests, "input_tokens": input, "output_tokens": output, "cache_read_tokens": cache,
 			"total_tokens": input + output, "total_usd": usd, "total_cny": usd * 7.2, "price_coverage": 1.0,
+		}
+	}
+	account := func(authID, email, plan string, offset time.Duration, seed int64, usdSeed float64) map[string]any {
+		activeStart := now.Add(-85*time.Minute - offset)
+		previousStart := now.Add(-6*time.Hour - offset)
+		baselineStart := now.Add(-30*time.Hour - offset)
+		return map[string]any{
+			"auth_id": authID, "auth_name": authID, "display_email": email, "display_plan": plan, "provider": "codex",
+			"cycles": []any{
+				map[string]any{"id": authID + "-active", "started_at": activeStart, "duration_seconds": int64(now.Sub(activeStart) / time.Second), "started_by": "early_reset_observed", "status": "active", "usage": usage(37+seed, 8_450_312+seed*120_000, 801_995+seed*9_000, 6_403_102+seed*95_000, 6.2741+usdSeed)},
+				map[string]any{"id": authID + "-closed", "started_at": previousStart, "ended_at": activeStart, "duration_seconds": int64(activeStart.Sub(previousStart) / time.Second), "started_by": "initial_observation", "ended_by": "early_reset_observed", "status": "closed", "usage": usage(189+seed*7, 63_120_445+seed*450_000, 6_108_772+seed*12_000, 45_203_114+seed*260_000, 54.0368+usdSeed*2)},
+				map[string]any{"id": authID + "-baseline", "started_at": baselineStart, "ended_at": previousStart, "duration_seconds": int64(previousStart.Sub(baselineStart) / time.Second), "started_by": "historical_baseline", "ended_by": "initial_observation", "partial": true, "status": "closed", "usage": usage(74+seed*5, 18_220_118+seed*310_000, 1_403_626+seed*8_000, 13_603_880+seed*180_000, 16.5223+usdSeed)},
+			},
 		}
 	}
 	return map[string]any{
@@ -58,16 +70,12 @@ func sampleCycles() map[string]any {
 		"timezone":     "Asia/Shanghai",
 		"monitor": map[string]any{
 			"enabled": true, "provider": "codex", "poll_interval_seconds": 60,
-			"last_poll_at": now.Add(-20 * time.Second), "last_success_at": now.Add(-20 * time.Second), "accounts_observed": 1,
+			"last_poll_at": now.Add(-20 * time.Second), "last_success_at": now.Add(-20 * time.Second), "accounts_observed": 3,
 		},
 		"accounts": []any{
-			map[string]any{
-				"auth_id": authID, "auth_name": authID, "display_email": "geralddunno1058@outlook.de", "display_plan": "Plus", "provider": "codex",
-				"cycles": []any{
-					map[string]any{"id": "active", "started_at": now.Add(-85 * time.Minute), "duration_seconds": 5100, "started_by": "early_reset_observed", "status": "active", "usage": usage(37, 28_450_312, 2_801_995, 19_403_102, 58.2741)},
-					map[string]any{"id": "closed", "started_at": now.Add(-6 * time.Hour), "ended_at": now.Add(-85 * time.Minute), "duration_seconds": 17_700, "started_by": "initial_observation", "ended_by": "early_reset_observed", "status": "closed", "usage": usage(89, 63_120_445, 6_108_772, 45_203_114, 124.0368)},
-				},
-			},
+			account("codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json", "geralddunno1058@outlook.de", "Plus", 0, 0, 0),
+			account("codex-7a4db193-exiemccrosky58382@outlook.de-plus.json", "exiemccrosky58382@outlook.de", "Plus", 17*time.Minute, 3, 1.4),
+			account("codex-9c0ef527-adalynskym49420@outlook.de-plus.json", "adalynskym49420@outlook.de", "Plus", 31*time.Minute, 6, 2.8),
 		},
 	}
 }

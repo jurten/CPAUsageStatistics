@@ -108,6 +108,11 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 		"id=\"detect-cycles\"",
 		"id=\"cycle-account\"",
 		"id=\"cycles\"",
+		"cycle-account-grid",
+		"cycle-account-card",
+		"cycle-history",
+		"历史周期",
+		"sumCycleUsage",
 		"/cycles/refresh",
 		"account.display_email",
 		"account.display_plan",
@@ -122,7 +127,7 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 			t.Fatalf("dashboard missing %q", expected)
 		}
 	}
-	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "colspan=\"11\""} {
+	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "id=\"cycles-table\"", "id=\"cycle-amount-header\"", "colspan=\"11\""} {
 		if strings.Contains(dashboard, removed) {
 			t.Fatalf("dashboard still contains %q", removed)
 		}
