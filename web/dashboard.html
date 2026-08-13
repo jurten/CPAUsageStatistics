@@ -129,14 +129,17 @@
     .cycle-account-total span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
     .cycle-account-actions { display: flex; align-items: center; gap: 10px; flex: none; }
     .cycle-account-refresh { height: 30px; padding: 0 9px; font-size: 11px; }
-    .cycle-account-quota { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 8px; padding: 10px 15px; border-bottom: 1px solid var(--line); background: var(--bg); }
-    .cycle-quota-item { min-width: 0; padding: 7px 9px; border-radius: 8px; background: var(--panel); }
-    .cycle-quota-label { color: var(--muted); font-size: 10px; }
-    .cycle-quota-value { margin-top: 2px; overflow-wrap: anywhere; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .cycle-quota-note { grid-column: 1 / -1; color: var(--muted); font-size: 10px; }
-    .cycle-quota-error { grid-column: 1 / -1; color: var(--danger); font-size: 10px; }
+    .cycle-account-quota { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 0; padding: 12px 15px 11px; border-bottom: 1px solid var(--line); background: var(--bg); }
+    .cycle-quota-item { min-width: 0; padding: 0 12px; }
+    .cycle-quota-item:first-child { padding-left: 0; border-left: 0; }
+    .cycle-quota-item + .cycle-quota-item { border-left: 1px solid var(--line); }
+    .cycle-quota-label { color: var(--muted); font-size: 10px; letter-spacing: .01em; }
+    .cycle-quota-value { margin-top: 4px; overflow-wrap: anywhere; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .cycle-quota-item:first-child .cycle-quota-value { color: var(--success); }
+    .cycle-quota-note { grid-column: 1 / -1; padding-top: 9px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .cycle-quota-error { grid-column: 1 / -1; padding-top: 9px; color: var(--danger); font-size: 10px; line-height: 1.4; }
     .cycle-period { padding: 14px 15px; }
-    .cycle-period.featured { background: color-mix(in srgb, var(--success) 4%, var(--bg)); }
+    .cycle-period.featured { background: var(--bg); }
     .cycle-period.active { box-shadow: inset 3px 0 0 var(--success); }
     .cycle-period-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
     .cycle-state { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
