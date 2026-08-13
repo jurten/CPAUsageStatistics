@@ -22,7 +22,7 @@ plugins:
 
       # 自动读取 Codex 官方额度快照；官方到期或提前刷新都会开启新用量周期。
       cycle_tracking_enabled: true
-      # 观测间隔越短，主动重置边界越准确；允许 30–3600 秒。
+      # 观测间隔越短，主动重置边界越准确；允许 30–86400 秒（最长 1 Day）。
       quota_poll_interval_seconds: 60
 
       # 固定汇率；报表会明确返回本次计算使用的汇率。

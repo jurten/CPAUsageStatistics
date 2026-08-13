@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"testing"
@@ -13,6 +14,38 @@ type fakeQuotaHost struct {
 	t           *testing.T
 	callbackID  string
 	accessToken string
+}
+
+type queueQuotaHost struct {
+	t          *testing.T
+	callbackID string
+}
+
+func (f *queueQuotaHost) Call(method string, request any, response any) error {
+	f.t.Helper()
+	switch method {
+	case methodHostAuthList:
+		*response.(*hostAuthListResponse) = hostAuthListResponse{Files: []hostAuthFileEntry{
+			{ID: "auth-failed", AuthIndex: "auth-failed", Name: "codex-key-failed@example.com-plus.json", Provider: "codex"},
+			{ID: "auth-ok", AuthIndex: "auth-ok", Name: "codex-key-ok@example.com-plus.json", Provider: "codex"},
+		}}
+	case methodHostAuthGet:
+		authIndex := request.(map[string]any)["auth_index"].(string)
+		if authIndex == "auth-failed" {
+			return errors.New("simulated auth failure")
+		}
+		document, _ := json.Marshal(map[string]any{"access_token": "queue-token", "account_id": "queue-account", "type": "codex"})
+		*response.(*hostAuthGetResponse) = hostAuthGetResponse{AuthIndex: authIndex, Name: "codex-key-ok@example.com-plus.json", JSON: document}
+	case methodHostHTTPDo:
+		payload := request.(map[string]any)
+		if payload["host_callback_id"] != f.callbackID {
+			f.t.Fatalf("host callback id = %#v", payload["host_callback_id"])
+		}
+		*response.(*hostHTTPResponse) = hostHTTPResponse{StatusCode: http.StatusOK, Body: []byte(`{"rate_limit":{"primary_window":{"used_percent":12,"limit_window_seconds":18000,"reset_at":1786442400}}}`)}
+	default:
+		f.t.Fatalf("unexpected host method %q", method)
+	}
+	return nil
 }
 
 func (f *fakeQuotaHost) Call(method string, request any, response any) error {
@@ -149,5 +182,42 @@ func TestQuotaMonitorPollCreatesCycleWithoutPersistingAccessToken(t *testing.T) 
 	}
 	if bytes.Contains(raw, []byte(host.accessToken)) {
 		t.Fatal("BoltDB persisted the Codex access token")
+	}
+}
+
+func TestQuotaUsagePercentPrefersCodexPrimaryWindow(t *testing.T) {
+	primary, secondary := 41.0, 8.0
+	used, source := quotaUsagePercent(quotaSnapshot{Windows: []quotaWindowSnapshot{
+		{ID: "code-review.primary", UsedPercent: &secondary},
+		{ID: "codex.primary", UsedPercent: &primary},
+	}})
+	if used == nil || *used != primary || source != "codex.primary" {
+		t.Fatalf("used=%v source=%q", used, source)
+	}
+}
+
+func TestQuotaMonitorPollContinuesAfterAccountFailure(t *testing.T) {
+	cfg := testConfig(t)
+	store, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	host := &queueQuotaHost{t: t, callbackID: "queue-callback"}
+	monitor := &quotaMonitor{client: host, store: store, pollInterval: time.Minute, status: quotaMonitorStatus{Enabled: true, Provider: "codex", PollIntervalSeconds: 60}}
+	if err = monitor.poll(host.callbackID, time.Date(2026, 8, 11, 10, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("poll returned error: %v", err)
+	}
+	status := monitor.snapshotStatus()
+	if status.AccountsObserved != 1 || len(status.Accounts) != 2 {
+		t.Fatalf("status = %+v", status)
+	}
+	for _, account := range status.Accounts {
+		if account.AuthID == "auth-failed" && account.Error == "" {
+			t.Fatal("failed account has no error")
+		}
+		if account.AuthID == "auth-ok" && account.Error != "" {
+			t.Fatalf("successful account error = %q", account.Error)
+		}
 	}
 }

@@ -22,7 +22,7 @@ func (r *pluginRuntime) registerManagement(request managementRegistrationRequest
 		Routes: []managementRoute{
 			{Method: http.MethodGet, Path: base + "/summary", Description: "按认证文件查询 Token 和 USD/CNY 等效成本。"},
 			{Method: http.MethodGet, Path: base + "/cycles", Description: "查询每个认证文件的额度统计周期。"},
-			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "立即观测 Codex 额度并检测周期重置。"},
+			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "立即观测 Codex 额度并检测周期重置；可用 auth_id 只检测一个认证文件。"},
 			{Method: http.MethodGet, Path: base + "/health", Description: "查询持久化和价格同步状态。"},
 			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "立即从配置的 HTTPS 来源同步模型价格。"},
 		},
@@ -61,7 +61,8 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 		if monitor == nil || !monitor.snapshotStatus().Enabled {
 			return jsonErrorResponse(http.StatusServiceUnavailable, "额度周期跟踪未启用")
 		}
-		if err := monitor.poll(request.HostCallbackID, time.Now().UTC()); err != nil {
+		authFilter := strings.TrimSpace(request.Query.Get("auth_id"))
+		if err := monitor.poll(request.HostCallbackID, time.Now().UTC(), authFilter); err != nil {
 			return jsonErrorResponse(http.StatusBadGateway, err.Error())
 		}
 		return jsonResponse(http.StatusOK, monitor.snapshotStatus())

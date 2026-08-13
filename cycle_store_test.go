@@ -97,3 +97,20 @@ func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
 		t.Fatalf("cycle report contains zero time: %s", raw)
 	}
 }
+
+func TestApplyQuotaStatusEstimatesCurrentCycleTotal(t *testing.T) {
+	used := 25.0
+	now := time.Now().UTC()
+	account := &accountCycleStats{AuthID: "account-1", Cycles: []cycleStats{{
+		Status: "active", Usage: usageTotals{TotalUSD: 8},
+	}}}
+	applyQuotaStatus(account, quotaMonitorStatus{Accounts: []quotaAccountStatus{{
+		AuthID: "account-1", UsedPercent: &used, SourceWindow: "codex.primary", LastSuccessAt: &now,
+	}}}, 7.2)
+	if account.EstimatedQuotaUSD == nil || *account.EstimatedQuotaUSD != 32 {
+		t.Fatalf("estimated USD = %v", account.EstimatedQuotaUSD)
+	}
+	if account.EstimatedQuotaCNY == nil || *account.EstimatedQuotaCNY != 230.4 {
+		t.Fatalf("estimated CNY = %v", account.EstimatedQuotaCNY)
+	}
+}

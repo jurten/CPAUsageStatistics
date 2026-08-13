@@ -21,14 +21,22 @@ type cycleReportResponse struct {
 }
 
 type accountCycleStats struct {
-	AuthID       string       `json:"auth_id"`
-	AuthIndex    string       `json:"auth_index,omitempty"`
-	AuthName     string       `json:"auth_name,omitempty"`
-	DisplayEmail string       `json:"display_email,omitempty"`
-	DisplayPlan  string       `json:"display_plan,omitempty"`
-	Provider     string       `json:"provider,omitempty"`
-	Cycles       []cycleStats `json:"cycles"`
-	cyclesAsc    []*cycleStats
+	AuthID              string       `json:"auth_id"`
+	AuthIndex           string       `json:"auth_index,omitempty"`
+	AuthName            string       `json:"auth_name,omitempty"`
+	DisplayEmail        string       `json:"display_email,omitempty"`
+	DisplayPlan         string       `json:"display_plan,omitempty"`
+	Provider            string       `json:"provider,omitempty"`
+	UsedPercent         *float64     `json:"used_percent,omitempty"`
+	EstimatedQuotaUSD   *float64     `json:"estimated_quota_usd,omitempty"`
+	EstimatedQuotaCNY   *float64     `json:"estimated_quota_cny,omitempty"`
+	QuotaEstimateBasis  string       `json:"quota_estimate_basis,omitempty"`
+	QuotaSourceWindow   string       `json:"quota_source_window,omitempty"`
+	QuotaLastObservedAt *time.Time   `json:"quota_last_observed_at,omitempty"`
+	QuotaLastSuccessAt  *time.Time   `json:"quota_last_success_at,omitempty"`
+	QuotaError          string       `json:"quota_error,omitempty"`
+	Cycles              []cycleStats `json:"cycles"`
+	cyclesAsc           []*cycleStats
 }
 
 type cycleStats struct {
@@ -109,6 +117,20 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 			earliest = cycle.StartedAt
 		}
 	}
+	if monitor != nil {
+		for _, status := range monitor.snapshotStatus().Accounts {
+			if authFilter != "" && authFilter != status.AuthID && authFilter != status.AuthIndex && authFilter != status.AuthName {
+				continue
+			}
+			if accounts[status.AuthID] != nil {
+				continue
+			}
+			accounts[status.AuthID] = &accountCycleStats{
+				AuthID: status.AuthID, AuthIndex: status.AuthIndex, AuthName: status.AuthName,
+				DisplayEmail: status.DisplayEmail, DisplayPlan: status.DisplayPlan, Provider: status.Provider,
+			}
+		}
+	}
 	byAuthID := make(map[string]*accountCycleStats)
 	byAuthIndex := make(map[string]*accountCycleStats)
 	byName := make(map[string]*accountCycleStats)
@@ -152,6 +174,7 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 		for index := range account.Cycles {
 			finalizeUsage(&account.Cycles[index].Usage)
 		}
+		applyQuotaStatus(account, monitor.snapshotStatus(), cfg.USDToCNY)
 		sort.Slice(account.Cycles, func(i, j int) bool { return account.Cycles[i].StartedAt.After(account.Cycles[j].StartedAt) })
 		account.cyclesAsc = nil
 		response.Accounts = append(response.Accounts, *account)
@@ -164,6 +187,49 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 		return left.AuthID < right.AuthID
 	})
 	return response, nil
+}
+
+func applyQuotaStatus(account *accountCycleStats, monitor quotaMonitorStatus, usdToCNY float64) {
+	if account == nil {
+		return
+	}
+	var quota *quotaAccountStatus
+	for index := range monitor.Accounts {
+		candidate := &monitor.Accounts[index]
+		if candidate.AuthID == account.AuthID || (candidate.AuthIndex != "" && candidate.AuthIndex == account.AuthIndex) || (candidate.AuthName != "" && candidate.AuthName == account.AuthName) {
+			quota = candidate
+			break
+		}
+	}
+	if quota == nil {
+		return
+	}
+	account.UsedPercent = quota.UsedPercent
+	account.QuotaSourceWindow = quota.SourceWindow
+	account.QuotaLastObservedAt = quota.LastObservedAt
+	account.QuotaLastSuccessAt = quota.LastSuccessAt
+	account.QuotaError = quota.Error
+	if quota.UsedPercent == nil || *quota.UsedPercent <= 0 {
+		return
+	}
+	var active *cycleStats
+	for index := range account.Cycles {
+		if account.Cycles[index].Status == "active" {
+			active = &account.Cycles[index]
+			break
+		}
+	}
+	if active == nil || active.Usage.TotalUSD <= 0 {
+		return
+	}
+	estimatedUSD := active.Usage.TotalUSD / (*quota.UsedPercent / 100)
+	if estimatedUSD <= 0 {
+		return
+	}
+	estimatedCNY := estimatedUSD * usdToCNY
+	account.EstimatedQuotaUSD = &estimatedUSD
+	account.EstimatedQuotaCNY = &estimatedCNY
+	account.QuotaEstimateBasis = "当前周期等效成本 ÷ 主额度已使用百分比；仅为估算"
 }
 
 func cycleAccountForEvent(event usageEvent, byAuthID, byAuthIndex, byName map[string]*accountCycleStats) *accountCycleStats {

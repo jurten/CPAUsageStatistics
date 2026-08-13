@@ -71,7 +71,7 @@ func pluginRegistration() registration {
 				{Name: "flush_interval_seconds", Type: "integer", Description: "批量落盘间隔秒数，范围 1–60。"},
 				{Name: "include_non_generation", Type: "boolean", Description: "是否统计 generate=false 的 Token 计数类请求。"},
 				{Name: "cycle_tracking_enabled", Type: "boolean", Description: "是否自动观测 Codex 官方额度窗口，并在官方或提前重置后开启新统计周期。"},
-				{Name: "quota_poll_interval_seconds", Type: "integer", Description: "Codex 额度观测间隔秒数，范围 30–3600；越短越接近主动重置时刻。"},
+				{Name: "quota_poll_interval_seconds", Type: "integer", Description: "Codex 额度观测间隔秒数，范围 30–86400（最长 1 Day）；越短越接近主动重置时刻。"},
 				{Name: "usd_to_cny", Type: "number", Description: "美元换算人民币的固定汇率，必须大于 0。"},
 				{Name: "timezone", Type: "string", Description: "报表使用的 IANA 时区，例如 Asia/Shanghai。"},
 				{Name: "pricing", Type: "object", Description: "models.dev 价格同步、缓存、超时及手工价格覆盖配置。"},

@@ -159,6 +159,7 @@ volumes:
 GET  /v0/management/plugins/cpa-usage-statistics/summary?range=7d
 GET  /v0/management/plugins/cpa-usage-statistics/cycles
 POST /v0/management/plugins/cpa-usage-statistics/cycles/refresh
+POST /v0/management/plugins/cpa-usage-statistics/cycles/refresh?auth_id=<认证文件 ID>
 GET  /v0/management/plugins/cpa-usage-statistics/health
 POST /v0/management/plugins/cpa-usage-statistics/prices/sync
 ```
@@ -170,7 +171,7 @@ curl -H 'Authorization: Bearer YOUR_MANAGEMENT_KEY' \
   'http://127.0.0.1:8317/v0/management/plugins/cpa-usage-statistics/summary?range=30d'
 ```
 
-`cycles` 支持用 `auth_id` 过滤认证文件；`cycles/refresh` 会立即执行一次 Codex 额度观测，仪表盘中的“检测周期”按钮调用的就是该接口。
+`cycles` 支持用 `auth_id` 过滤认证文件；`cycles/refresh` 会立即执行一次 Codex 额度观测，仪表盘中的全局“检测周期”按钮调用全量接口，账号卡片按钮会附带 `auth_id` 只检测一个认证文件。
 
 ## 周期识别规则
 
@@ -181,7 +182,9 @@ curl -H 'Authorization: Bearer YOUR_MANAGEMENT_KEY' \
 - 第一次启用周期跟踪时，插件会用 `reset_at - limit_window_seconds` 推算当前窗口起点；更早的既有请求归入“历史基线”，并明确标记其真实周期边界未知。
 - 当前实现仅对 CPA 能安全取得官方额度快照的 Codex 认证文件自动切周期。其他 Provider 的请求仍正常进入总用量报表，但不会伪造周期边界。
 
-默认每 60 秒观测一次。可在插件可视化配置中将 `quota_poll_interval_seconds` 调整到 30–3600 秒，或把 `cycle_tracking_enabled` 设为 `false` 完全关闭。每次观测会为每个启用的 Codex 认证文件增加一个只读官方额度请求。
+默认每 60 秒观测一次。可在插件可视化配置中将 `quota_poll_interval_seconds` 调整到 30–86400 秒（最长 1 Day），或把 `cycle_tracking_enabled` 设为 `false` 完全关闭。每次观测会为每个启用的 Codex 认证文件增加一个只读官方额度请求；单个认证文件失败会记录在该账号状态中，并继续观测队列中的其他账号。
+
+周期卡片会显示 Codex 主额度窗口的当前已使用百分比。若当前周期已经有等效成本，插件会用“当前周期等效成本 ÷ 已使用百分比”反推 USD/CNY 预估总额度；这是用量估算，不是 OAuth 或订阅账单额度，百分比为 0 或缺失时显示 `—`。卡片上的“检测周期”按钮可只检测该认证文件，不会暂停其他账号。
 
 额度观测请求通过 CPA Host HTTP 发出，会使用 CPA 的全局代理配置；认证文件单独配置的代理当前不会自动绑定到这次后台观测。如果某个账号只能通过独立代理访问 `chatgpt.com`，该账号的周期观测会显示错误，但其普通请求和总用量统计不受影响。
 

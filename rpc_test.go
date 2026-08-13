@@ -40,7 +40,6 @@ func TestRegistrationDeclaresUsageAndManagementCapabilities(t *testing.T) {
 	if metadata["Version"] != pluginVersion || metadata["Author"] != "onevent" {
 		t.Fatalf("metadata = %+v", metadata)
 	}
-
 	fields, ok := metadata["ConfigFields"].([]any)
 	if !ok || len(fields) != 11 {
 		t.Fatalf("config fields = %#v", metadata["ConfigFields"])
@@ -122,6 +121,10 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 		"金额（USD）",
 		"输入 ' + integer.format(usage.input_tokens) + ' / 输出 '",
 		"缓存 ' + integer.format",
+		"当前已使用",
+		"预估总额度",
+		"cycle-account-refresh",
+		"auth_id=" + "' + encodeURIComponent(authID)",
 	} {
 		if !strings.Contains(dashboard, expected) {
 			t.Fatalf("dashboard missing %q", expected)

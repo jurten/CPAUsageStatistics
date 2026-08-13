@@ -44,13 +44,28 @@ type hostHTTPResponse struct {
 }
 
 type quotaMonitorStatus struct {
-	Enabled             bool       `json:"enabled"`
-	Provider            string     `json:"provider"`
-	PollIntervalSeconds int        `json:"poll_interval_seconds"`
-	LastPollAt          *time.Time `json:"last_poll_at,omitempty"`
-	LastSuccessAt       *time.Time `json:"last_success_at,omitempty"`
-	AccountsObserved    int        `json:"accounts_observed"`
-	LastError           string     `json:"last_error,omitempty"`
+	Enabled             bool                 `json:"enabled"`
+	Provider            string               `json:"provider"`
+	PollIntervalSeconds int                  `json:"poll_interval_seconds"`
+	LastPollAt          *time.Time           `json:"last_poll_at,omitempty"`
+	LastSuccessAt       *time.Time           `json:"last_success_at,omitempty"`
+	AccountsObserved    int                  `json:"accounts_observed"`
+	LastError           string               `json:"last_error,omitempty"`
+	Accounts            []quotaAccountStatus `json:"accounts,omitempty"`
+}
+
+type quotaAccountStatus struct {
+	AuthID         string     `json:"auth_id"`
+	AuthIndex      string     `json:"auth_index,omitempty"`
+	AuthName       string     `json:"auth_name,omitempty"`
+	DisplayEmail   string     `json:"display_email,omitempty"`
+	DisplayPlan    string     `json:"display_plan,omitempty"`
+	Provider       string     `json:"provider,omitempty"`
+	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`
+	LastSuccessAt  *time.Time `json:"last_success_at,omitempty"`
+	UsedPercent    *float64   `json:"used_percent,omitempty"`
+	SourceWindow   string     `json:"source_window,omitempty"`
+	Error          string     `json:"error,omitempty"`
 }
 
 type quotaMonitor struct {
@@ -94,7 +109,7 @@ func (m *quotaMonitor) loop() {
 	}
 }
 
-func (m *quotaMonitor) poll(hostCallbackID string, now time.Time) error {
+func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...string) error {
 	if m == nil || m.client == nil || m.store == nil {
 		return errors.New("额度周期监视器尚未初始化")
 	}
@@ -104,6 +119,10 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time) error {
 	if err := m.client.Call(methodHostAuthList, map[string]any{}, &authList); err != nil {
 		m.updateStatus(now, 0, err)
 		return err
+	}
+	filter := ""
+	if len(authFilter) > 0 {
+		filter = strings.TrimSpace(authFilter[0])
 	}
 	observed := 0
 	var pollErrors []error
@@ -115,23 +134,96 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time) error {
 		if provider != "codex" || auth.Disabled || auth.RuntimeOnly || strings.TrimSpace(auth.AuthIndex) == "" {
 			continue
 		}
+		accountStatus := quotaAccountStatusFromAuth(auth, now)
+		if filter != "" && filter != accountStatus.AuthID && filter != accountStatus.AuthIndex && filter != accountStatus.AuthName {
+			continue
+		}
 		account, snapshot, err := m.fetchCodexSnapshot(auth, hostCallbackID, now)
 		if err != nil {
+			accountStatus.Error = err.Error()
+			m.updateAccountStatus(accountStatus)
 			pollErrors = append(pollErrors, fmt.Errorf("%s: %w", valueOrUnknown(auth.Name), err))
 			continue
 		}
+		accountStatus.UsedPercent, accountStatus.SourceWindow = quotaUsagePercent(snapshot)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err = m.store.recordQuotaObservation(ctx, account, snapshot, m.pollInterval)
 		cancel()
 		if err != nil {
+			accountStatus.Error = err.Error()
+			m.updateAccountStatus(accountStatus)
 			pollErrors = append(pollErrors, fmt.Errorf("%s: %w", valueOrUnknown(auth.Name), err))
 			continue
 		}
 		observed++
+		accountStatus.LastSuccessAt = timePointer(now)
+		m.updateAccountStatus(accountStatus)
 	}
 	err := errors.Join(pollErrors...)
 	m.updateStatus(now, observed, err)
-	return err
+	// Errors are recorded per account so a failed account never interrupts the
+	// remaining queue or makes a partial poll look like a global failure.
+	return nil
+}
+
+func quotaAccountStatusFromAuth(auth hostAuthFileEntry, now time.Time) quotaAccountStatus {
+	authID := strings.TrimSpace(auth.ID)
+	name := strings.TrimSpace(auth.Name)
+	if authID == "" {
+		authID = name
+	}
+	email, plan := parseAuthDisplay(name)
+	return quotaAccountStatus{
+		AuthID: authID, AuthIndex: strings.TrimSpace(auth.AuthIndex), AuthName: name,
+		DisplayEmail: email, DisplayPlan: plan, Provider: "codex", LastObservedAt: timePointer(now),
+	}
+}
+
+func quotaUsagePercent(snapshot quotaSnapshot) (*float64, string) {
+	for _, preferred := range []string{"codex.primary", "codex.secondary"} {
+		for _, window := range snapshot.Windows {
+			if window.ID == preferred && window.UsedPercent != nil {
+				value := *window.UsedPercent
+				return &value, window.ID
+			}
+		}
+	}
+	for _, window := range snapshot.Windows {
+		if window.UsedPercent != nil {
+			value := *window.UsedPercent
+			return &value, window.ID
+		}
+	}
+	return nil, ""
+}
+
+func timePointer(value time.Time) *time.Time {
+	value = value.UTC()
+	return &value
+}
+
+func (m *quotaMonitor) updateAccountStatus(status quotaAccountStatus) {
+	if m == nil || status.AuthID == "" {
+		return
+	}
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	for index := range m.status.Accounts {
+		if m.status.Accounts[index].AuthID == status.AuthID || (status.AuthIndex != "" && m.status.Accounts[index].AuthIndex == status.AuthIndex) {
+			previous := m.status.Accounts[index]
+			if status.UsedPercent == nil {
+				status.UsedPercent = previous.UsedPercent
+				status.SourceWindow = previous.SourceWindow
+			}
+			if status.LastSuccessAt == nil {
+				status.LastSuccessAt = previous.LastSuccessAt
+			}
+			m.status.Accounts[index] = status
+			return
+		}
+	}
+	m.status.Accounts = append(m.status.Accounts, status)
+	sort.Slice(m.status.Accounts, func(i, j int) bool { return m.status.Accounts[i].AuthID < m.status.Accounts[j].AuthID })
 }
 
 func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID string, now time.Time) (quotaAccount, quotaSnapshot, error) {
@@ -217,7 +309,9 @@ func (m *quotaMonitor) snapshotStatus() quotaMonitorStatus {
 	}
 	m.statusMu.RLock()
 	defer m.statusMu.RUnlock()
-	return m.status
+	status := m.status
+	status.Accounts = append([]quotaAccountStatus(nil), m.status.Accounts...)
+	return status
 }
 
 func (m *quotaMonitor) close() {

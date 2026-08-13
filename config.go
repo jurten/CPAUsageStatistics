@@ -110,8 +110,9 @@ func (c *pluginConfig) normalize() error {
 	if c.QuotaPollIntervalSec == 0 {
 		c.QuotaPollIntervalSec = 60
 	}
-	if c.QuotaPollIntervalSec < 30 || c.QuotaPollIntervalSec > 3600 {
-		return errors.New("quota_poll_interval_seconds 必须在 30 到 3600 之间")
+	const maxQuotaPollIntervalSeconds = 24 * 60 * 60
+	if c.QuotaPollIntervalSec < 30 || c.QuotaPollIntervalSec > maxQuotaPollIntervalSeconds {
+		return errors.New("quota_poll_interval_seconds 必须在 30 到 86400 之间（最长 1 Day）")
 	}
 	if c.USDToCNY <= 0 || math.IsInf(c.USDToCNY, 0) || math.IsNaN(c.USDToCNY) {
 		return errors.New("usd_to_cny 必须是大于 0 的有限数值")
