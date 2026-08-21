@@ -38,10 +38,21 @@ CGO_ENABLED=1 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -buildmode=c-
 rm -f "${build_dir}/${plugin_id}.h"
 
 mkdir -p "${out_dir}"
+out_dir="$(cd "${out_dir}" && pwd)"
 archive="${plugin_id}_${version}_${goos}_${goarch}.zip"
 (
   cd "${build_dir}"
-  zip -9 -q "${OLDPWD}/${out_dir}/${archive}" "${library}"
+  archive_path="${out_dir}/${archive}"
+  if command -v zip >/dev/null 2>&1; then
+    zip -9 -q "${archive_path}" "${library}"
+  elif command -v 7z >/dev/null 2>&1; then
+    # GitHub's Windows runner provides 7-Zip, while its MSYS2 shell may not
+    # expose the optional zip package to the job shell.
+    7z a -tzip -mx=9 "${archive_path}" "${library}" >/dev/null
+  else
+    echo "Neither zip nor 7z is available" >&2
+    exit 1
+  fi
 )
 
 if command -v sha256sum >/dev/null 2>&1; then
