@@ -1,4 +1,4 @@
-package core
+package runtime
 
 import "github.com/onevent/cpa-usage-statistics/internal/core/contract"
 

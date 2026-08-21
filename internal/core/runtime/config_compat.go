@@ -1,4 +1,4 @@
-package core
+package runtime
 
 import (
 	configpkg "github.com/onevent/cpa-usage-statistics/internal/core/config"

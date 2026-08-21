@@ -1,4 +1,4 @@
-package core
+package runtime
 
 import (
 	"context"
@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
 )
 
 const codexUsageURL = "https://chatgpt.com/backend-api/wham/usage"

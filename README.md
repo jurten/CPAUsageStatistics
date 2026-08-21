@@ -12,7 +12,7 @@
 
 本项目按 CPA `v7.2.137` 的实际源码契约实现，并保持对同一插件 ABI 的向后兼容：
 
-- CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`；仓库内部以 `cmd/cpa-usage-statistics/` 承载原生 ABI 适配层，以 `internal/core/` 承载运行时和报表，以 `contract`、`config`、`domain`、`pricing`、`normalize`、`web` 子包承载清晰边界的基础能力。
+- CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`；仓库内部以 `cmd/cpa-usage-statistics/` 承载原生 ABI 适配层，以 `internal/core/core.go` 承载最小门面，以 `runtime`、`contract`、`config`、`domain`、`pricing`、`normalize`、`web` 子包承载清晰边界的实现。
 - 动态库导出 `cliproxy_plugin_init`，通过 ABI v1 返回 `call`、`free_buffer`、`shutdown` 三个函数指针。
 - 能力通过 JSON RPC 注册；本插件声明 `usage_plugin` 和 `management_api`，并通过只读 Host Callback 获取认证文件列表、认证信息和 Codex 官方额度快照。
 - 每次请求完成后，`usage.handle` 会收到 Provider、Model、`AuthID`、`AuthIndex`、失败状态、延迟以及细分 Token。
@@ -54,7 +54,7 @@ CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插�
 
 ## 构建与验证
 
-仓库结构和依赖方向见 [docs/architecture.md](docs/architecture.md)。`cmd/cpa-usage-statistics/` 只保留 CPA 原生 ABI 入口，核心运行时与领域能力按职责拆分在 `internal/core/` 的子包中，便于后续升级 CPA 契约时隔离影响面。
+仓库结构和依赖方向见 [docs/architecture.md](docs/architecture.md)。`cmd/cpa-usage-statistics/` 只保留 CPA 原生 ABI 入口，`internal/core/` 根目录只保留门面，核心运行时与领域能力按职责拆分在子包中，便于后续升级 CPA 契约时隔离影响面。
 
 ```bash
 make verify
