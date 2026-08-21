@@ -15,6 +15,7 @@ Management Keys, OAuth tokens, or credential file contents.
   total capacity.
 - Automatic price synchronization from `models.dev`, with manual overrides.
 - Management Center dashboard with shared credentials and configurable refresh.
+- Unified account view with enabled, disabled, and deleted tabs; each row exposes the current cycle and expandable historical details.
 - BoltDB persistence with configurable retention.
 
 ## Compatibility

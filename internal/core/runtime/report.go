@@ -66,6 +66,8 @@ type usageTotals struct {
 
 type accountStats struct {
 	AuthID       string      `json:"auth_id"`
+	Status       string      `json:"status"`
+	StatusReason string      `json:"status_reason,omitempty"`
 	DisplayEmail string      `json:"display_email,omitempty"`
 	DisplayPlan  string      `json:"display_plan,omitempty"`
 	AuthIndex    string      `json:"auth_index,omitempty"`
@@ -98,7 +100,7 @@ type missingPriceStats struct {
 	Tokens   int64  `json:"tokens"`
 }
 
-func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store *usageStore, prices *priceManager) (reportResponse, error) {
+func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store *usageStore, prices *priceManager, monitors ...*quotaMonitor) (reportResponse, error) {
 	if store == nil || prices == nil {
 		return reportResponse{}, fmt.Errorf("插件尚未初始化")
 	}
@@ -134,7 +136,7 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 		if account == nil {
 			displayEmail, displayPlan := parseAuthDisplay(accountKey)
 			account = &accountStats{
-				AuthID: accountKey, DisplayEmail: displayEmail, DisplayPlan: displayPlan, AuthIndex: event.AuthIndex, AuthType: event.AuthType,
+				AuthID: accountKey, Status: "enabled", DisplayEmail: displayEmail, DisplayPlan: displayPlan, AuthIndex: event.AuthIndex, AuthType: event.AuthType,
 				providers: make(map[string]struct{}), models: make(map[string]struct{}),
 			}
 			accounts[accountKey] = account
@@ -178,6 +180,32 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 	if err != nil {
 		return reportResponse{}, err
 	}
+	if len(monitors) > 0 && monitors[0] != nil {
+		for _, status := range monitors[0].snapshotStatus().Accounts {
+			if authFilter != "" && authFilter != status.AuthID && authFilter != status.AuthIndex && authFilter != status.AuthName {
+				continue
+			}
+			account := findAccountStats(accounts, status)
+			if account == nil {
+				email, plan := status.DisplayEmail, status.DisplayPlan
+				if email == "" {
+					email, plan = parseAuthDisplay(status.AuthName)
+				}
+				account = &accountStats{AuthID: status.AuthID, AuthIndex: status.AuthIndex, AuthType: "codex", DisplayEmail: email, DisplayPlan: plan, Status: status.Status}
+				accounts[account.AuthID] = account
+			}
+			if status.Status != "" {
+				account.Status = status.Status
+			}
+			account.StatusReason = status.StatusReason
+			if account.AuthIndex == "" {
+				account.AuthIndex = status.AuthIndex
+			}
+			if account.DisplayEmail == "" {
+				account.DisplayEmail, account.DisplayPlan = status.DisplayEmail, status.DisplayPlan
+			}
+		}
+	}
 	finalizeUsage(&response.Totals)
 	for _, account := range accounts {
 		account.Providers = sortedSet(account.providers)
@@ -199,6 +227,29 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 	}
 	sortReport(&response)
 	return response, nil
+}
+
+func findAccountStats(accounts map[string]*accountStats, status quotaAccountStatus) *accountStats {
+	for _, account := range accounts {
+		if authIdentifiersMatch(account.AuthID, status.AuthID) || (status.AuthIndex != "" && account.AuthIndex == status.AuthIndex) || authIdentifiersMatch(account.AuthID, status.AuthName) {
+			return account
+		}
+	}
+	return nil
+}
+
+func authIdentifiersMatch(left, right string) bool {
+	left = strings.TrimSpace(left)
+	right = strings.TrimSpace(right)
+	if left == "" || right == "" {
+		return false
+	}
+	if left == right {
+		return true
+	}
+	left = left[strings.LastIndexAny(left, `/\\`)+1:]
+	right = right[strings.LastIndexAny(right, `/\\`)+1:]
+	return left == right
 }
 
 func parseAuthDisplay(authID string) (email string, plan string) {

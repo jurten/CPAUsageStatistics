@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,6 +59,8 @@ type quotaAccountStatus struct {
 	AuthID         string     `json:"auth_id"`
 	AuthIndex      string     `json:"auth_index,omitempty"`
 	AuthName       string     `json:"auth_name,omitempty"`
+	Status         string     `json:"status"`
+	StatusReason   string     `json:"status_reason,omitempty"`
 	DisplayEmail   string     `json:"display_email,omitempty"`
 	DisplayPlan    string     `json:"display_plan,omitempty"`
 	Provider       string     `json:"provider,omitempty"`
@@ -126,16 +129,39 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 	}
 	observed := 0
 	var pollErrors []error
+	known := make(map[string]struct{})
 	for _, auth := range authList.Files {
+		identity := quotaAccountStatusFromAuth(auth, now)
+		for _, key := range quotaStatusKeys(identity) {
+			known[key] = struct{}{}
+		}
 		provider := strings.ToLower(strings.TrimSpace(auth.Provider))
 		if provider == "" {
 			provider = strings.ToLower(strings.TrimSpace(auth.Type))
 		}
-		if provider != "codex" || auth.Disabled || auth.RuntimeOnly || strings.TrimSpace(auth.AuthIndex) == "" {
+		if auth.RuntimeOnly {
 			continue
 		}
-		accountStatus := quotaAccountStatusFromAuth(auth, now)
+		accountStatus := identity
 		if filter != "" && filter != accountStatus.AuthID && filter != accountStatus.AuthIndex && filter != accountStatus.AuthName {
+			continue
+		}
+		if auth.Disabled {
+			accountStatus.Status = "disabled"
+			accountStatus.StatusReason = "认证文件已被禁用"
+			m.updateAccountStatus(accountStatus)
+			continue
+		}
+		if strings.TrimSpace(auth.AuthIndex) == "" {
+			accountStatus.Error = "认证文件缺少 auth_index，无法检测额度"
+			m.updateAccountStatus(accountStatus)
+			pollErrors = append(pollErrors, fmt.Errorf("%s: %s", valueOrUnknown(auth.Name), accountStatus.Error))
+			continue
+		}
+		if provider != "codex" {
+			accountStatus.Status = "enabled"
+			accountStatus.StatusReason = "该认证文件类型暂不支持 Codex 额度检测"
+			m.updateAccountStatus(accountStatus)
 			continue
 		}
 		account, snapshot, err := m.fetchCodexSnapshot(auth, hostCallbackID, now)
@@ -159,11 +185,112 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 		accountStatus.LastSuccessAt = timePointer(now)
 		m.updateAccountStatus(accountStatus)
 	}
+	if filter == "" {
+		m.markMissingAccountsDeleted(known)
+		m.syncHistoricalDeletedStatuses()
+	}
 	err := errors.Join(pollErrors...)
 	m.updateStatus(now, observed, err)
 	// Errors are recorded per account so a failed account never interrupts the
 	// remaining queue or makes a partial poll look like a global failure.
 	return nil
+}
+
+// syncAuthStatuses refreshes only the CPA authentication-file inventory. It is
+// intentionally separate from quota polling so disabled cycle tracking can
+// still expose enabled/disabled/deleted tabs without making Codex requests.
+func (m *quotaMonitor) syncAuthStatuses(now time.Time) error {
+	if m == nil || m.client == nil {
+		return errors.New("额度周期监视器尚未初始化")
+	}
+	m.pollMu.Lock()
+	defer m.pollMu.Unlock()
+	var authList hostAuthListResponse
+	if err := m.client.Call(methodHostAuthList, map[string]any{}, &authList); err != nil {
+		return err
+	}
+	known := make(map[string]struct{})
+	for _, auth := range authList.Files {
+		if auth.RuntimeOnly {
+			continue
+		}
+		status := quotaAccountStatusFromAuth(auth, now)
+		if auth.Disabled {
+			status.Status = "disabled"
+			status.StatusReason = "认证文件已被禁用"
+		}
+		for _, key := range quotaStatusKeys(status) {
+			known[key] = struct{}{}
+		}
+		m.updateAccountStatus(status)
+	}
+	m.markMissingAccountsDeleted(known)
+	m.syncHistoricalDeletedStatuses()
+	return nil
+}
+
+func (m *quotaMonitor) syncHistoricalDeletedStatuses() {
+	if m == nil || m.store == nil {
+		return
+	}
+	historical := make(map[string]quotaAccountStatus)
+	_ = m.store.query(context.Background(), time.Time{}, time.Time{}, func(event usageEvent) error {
+		authID := strings.TrimSpace(event.AuthID)
+		if authID == "" {
+			authID = strings.TrimSpace(event.AuthIndex)
+		}
+		if authID == "" {
+			return nil
+		}
+		if _, exists := historical[authID]; !exists {
+			email, plan := parseAuthDisplay(authID)
+			historical[authID] = quotaAccountStatus{AuthID: authID, AuthIndex: event.AuthIndex, DisplayEmail: email, DisplayPlan: plan, Provider: event.Provider, Status: "deleted", StatusReason: "认证文件已从 CPA 认证文件列表中移除"}
+		}
+		return nil
+	})
+	for _, status := range historical {
+		m.statusMu.RLock()
+		currentFound := false
+		currentActive := false
+		for _, current := range m.status.Accounts {
+			if quotaStatusMatches(current, status) {
+				currentFound = true
+				currentActive = current.Status != "deleted"
+				break
+			}
+		}
+		m.statusMu.RUnlock()
+		if !currentFound {
+			m.updateAccountStatus(status)
+		} else if !currentActive {
+			m.updateAccountStatus(status)
+		}
+	}
+	cycles, err := m.store.listCycles()
+	if err != nil {
+		return
+	}
+	for _, cycle := range cycles {
+		status := quotaAccountStatus{
+			AuthID: cycle.AuthID, AuthIndex: cycle.AuthIndex, AuthName: cycle.AuthName,
+			Provider: cycle.Provider, Status: "deleted", StatusReason: "认证文件已从 CPA 认证文件列表中移除",
+		}
+		if status.AuthID == "" {
+			continue
+		}
+		m.statusMu.RLock()
+		matched := false
+		for _, current := range m.status.Accounts {
+			if quotaStatusMatches(current, status) {
+				matched = current.Status != "deleted"
+				break
+			}
+		}
+		m.statusMu.RUnlock()
+		if !matched {
+			m.updateAccountStatus(status)
+		}
+	}
 }
 
 func quotaAccountStatusFromAuth(auth hostAuthFileEntry, now time.Time) quotaAccountStatus {
@@ -173,9 +300,53 @@ func quotaAccountStatusFromAuth(auth hostAuthFileEntry, now time.Time) quotaAcco
 		authID = name
 	}
 	email, plan := parseAuthDisplay(name)
+	provider := strings.ToLower(strings.TrimSpace(auth.Provider))
+	if provider == "" {
+		provider = strings.ToLower(strings.TrimSpace(auth.Type))
+	}
 	return quotaAccountStatus{
 		AuthID: authID, AuthIndex: strings.TrimSpace(auth.AuthIndex), AuthName: name,
-		DisplayEmail: email, DisplayPlan: plan, Provider: "codex", LastObservedAt: timePointer(now),
+		Status: "enabled", DisplayEmail: email, DisplayPlan: plan, Provider: provider, LastObservedAt: timePointer(now),
+	}
+}
+
+func quotaStatusKeys(status quotaAccountStatus) []string {
+	keys := make([]string, 0, 3)
+	for _, value := range []string{status.AuthID, status.AuthIndex, status.AuthName} {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			keys = append(keys, value)
+			base := filepath.Base(value)
+			if separator := strings.LastIndexAny(value, `/\\`); separator >= 0 {
+				base = value[separator+1:]
+			}
+			if base != value {
+				keys = append(keys, base)
+			}
+		}
+	}
+	return keys
+}
+
+func (m *quotaMonitor) markMissingAccountsDeleted(known map[string]struct{}) {
+	if m == nil {
+		return
+	}
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	for index := range m.status.Accounts {
+		account := &m.status.Accounts[index]
+		found := false
+		for _, key := range quotaStatusKeys(*account) {
+			if _, ok := known[key]; ok {
+				found = true
+				break
+			}
+		}
+		if !found {
+			account.Status = "deleted"
+			account.StatusReason = "认证文件已从 CPA 认证文件列表中移除"
+		}
 	}
 }
 
@@ -209,7 +380,7 @@ func (m *quotaMonitor) updateAccountStatus(status quotaAccountStatus) {
 	m.statusMu.Lock()
 	defer m.statusMu.Unlock()
 	for index := range m.status.Accounts {
-		if m.status.Accounts[index].AuthID == status.AuthID || (status.AuthIndex != "" && m.status.Accounts[index].AuthIndex == status.AuthIndex) {
+		if quotaStatusMatches(m.status.Accounts[index], status) {
 			previous := m.status.Accounts[index]
 			if status.UsedPercent == nil {
 				status.UsedPercent = previous.UsedPercent
@@ -218,12 +389,35 @@ func (m *quotaMonitor) updateAccountStatus(status quotaAccountStatus) {
 			if status.LastSuccessAt == nil {
 				status.LastSuccessAt = previous.LastSuccessAt
 			}
+			if status.DisplayEmail == "" {
+				status.DisplayEmail = previous.DisplayEmail
+			}
+			if status.DisplayPlan == "" {
+				status.DisplayPlan = previous.DisplayPlan
+			}
+			if status.Provider == "" {
+				status.Provider = previous.Provider
+			}
+			if status.Status == "" {
+				status.Status = previous.Status
+			}
 			m.status.Accounts[index] = status
 			return
 		}
 	}
 	m.status.Accounts = append(m.status.Accounts, status)
 	sort.Slice(m.status.Accounts, func(i, j int) bool { return m.status.Accounts[i].AuthID < m.status.Accounts[j].AuthID })
+}
+
+func quotaStatusMatches(left, right quotaAccountStatus) bool {
+	for _, a := range quotaStatusKeys(left) {
+		for _, b := range quotaStatusKeys(right) {
+			if a == b {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID string, now time.Time) (quotaAccount, quotaSnapshot, error) {

@@ -119,18 +119,24 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 		"邮箱 / 套餐",
 		"Token 用量",
 		"金额（USD）",
-		"输入 ' + integer.format(usage.input_tokens) + ' / 输出 '",
+		"输入 ' + integer.format(usage.input_tokens || 0) + ' / 输出 '",
 		"缓存 ' + integer.format",
 		"当前已使用",
 		"预估总额度",
 		"cycle-account-refresh",
 		"auth_id=" + "' + encodeURIComponent(authID)",
+		"data-status=\"enabled\"",
+		"data-status=\"disabled\"",
+		"data-status=\"deleted\"",
+		"当前周期",
+		"account-detail-row",
+		"账号详情",
 	} {
 		if !strings.Contains(dashboard, expected) {
 			t.Fatalf("dashboard missing %q", expected)
 		}
 	}
-	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "id=\"cycles-table\"", "id=\"cycle-amount-header\"", "colspan=\"11\""} {
+	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "id=\"cycles-table\"", "id=\"cycle-amount-header\"", "colspan=\"11\"", "<th>提供方 / 模型</th>"} {
 		if strings.Contains(dashboard, removed) {
 			t.Fatalf("dashboard still contains %q", removed)
 		}

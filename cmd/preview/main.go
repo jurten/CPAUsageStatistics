@@ -51,12 +51,12 @@ func sampleCycles() map[string]any {
 			"total_tokens": input + output, "total_usd": usd, "total_cny": usd * 7.2, "price_coverage": 1.0,
 		}
 	}
-	account := func(authID, email, plan string, offset time.Duration, seed int64, usdSeed float64) map[string]any {
+	account := func(authID, email, plan, status string, offset time.Duration, seed int64, usdSeed float64) map[string]any {
 		activeStart := now.Add(-85*time.Minute - offset)
 		previousStart := now.Add(-6*time.Hour - offset)
 		baselineStart := now.Add(-30*time.Hour - offset)
 		return map[string]any{
-			"auth_id": authID, "auth_name": authID, "display_email": email, "display_plan": plan, "provider": "codex",
+			"auth_id": authID, "auth_name": authID, "display_email": email, "display_plan": plan, "provider": "codex", "status": status,
 			"used_percent": 18.5 + float64(seed), "estimated_quota_usd": (6.2741 + usdSeed) / ((18.5 + float64(seed)) / 100), "estimated_quota_cny": ((6.2741 + usdSeed) / ((18.5 + float64(seed)) / 100)) * 7.2, "quota_source_window": "codex.primary", "quota_estimate_basis": "当前周期等效成本 ÷ 主额度已使用百分比；仅为估算",
 			"cycles": []any{
 				map[string]any{"id": authID + "-active", "started_at": activeStart, "duration_seconds": int64(now.Sub(activeStart) / time.Second), "started_by": "early_reset_observed", "status": "active", "usage": usage(37+seed, 8_450_312+seed*120_000, 801_995+seed*9_000, 6_403_102+seed*95_000, 6.2741+usdSeed)},
@@ -74,9 +74,9 @@ func sampleCycles() map[string]any {
 			"last_poll_at": now.Add(-20 * time.Second), "last_success_at": now.Add(-20 * time.Second), "accounts_observed": 3,
 		},
 		"accounts": []any{
-			account("codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json", "geralddunno1058@outlook.de", "Plus", 0, 0, 0),
-			account("codex-7a4db193-exiemccrosky58382@outlook.de-plus.json", "exiemccrosky58382@outlook.de", "Plus", 17*time.Minute, 3, 1.4),
-			account("codex-9c0ef527-adalynskym49420@outlook.de-plus.json", "adalynskym49420@outlook.de", "Plus", 31*time.Minute, 6, 2.8),
+			account("codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json", "geralddunno1058@outlook.de", "Plus", "enabled", 0, 0, 0),
+			account("codex-7a4db193-exiemccrosky58382@outlook.de-plus.json", "exiemccrosky58382@outlook.de", "Plus", "disabled", 17*time.Minute, 3, 1.4),
+			account("codex-9c0ef527-adalynskym49420@outlook.de-plus.json", "adalynskym49420@outlook.de", "Plus", "deleted", 31*time.Minute, 6, 2.8),
 		},
 	}
 }
@@ -93,9 +93,9 @@ func sampleReport() map[string]any {
 			"price_coverage": 0.992, "input_usd": 178.42, "output_usd": 201.11, "total_usd": 379.53, "total_cny": 2732.62,
 		},
 		"accounts": []any{
-			map[string]any{"auth_id": "codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json", "display_email": "geralddunno1058@outlook.de", "display_plan": "Plus", "providers": []string{"codex"}, "models": []string{"gpt-5.6", "gpt-5.6-terra"}, "usage": map[string]any{"requests": 126, "failed_requests": 2, "input_tokens": 92_000_000, "output_tokens": 9_100_000, "cache_read_tokens": 68_000_000, "total_tokens": 101_100_000, "total_usd": 182.31, "total_cny": 1312.63, "price_coverage": 1.0}},
-			map[string]any{"auth_id": "claude-a1b2c3d4-design@example.com-pro.json", "display_email": "design@example.com", "display_plan": "Pro", "providers": []string{"claude"}, "models": []string{"claude-sonnet-5"}, "usage": map[string]any{"requests": 91, "failed_requests": 1, "input_tokens": 58_300_000, "output_tokens": 5_700_000, "cache_read_tokens": 43_000_000, "total_tokens": 64_000_000, "total_usd": 121.47, "total_cny": 874.58, "price_coverage": 1.0}},
-			map[string]any{"auth_id": "gemini-c3d4e5f6-backup@example.com-free.json", "display_email": "backup@example.com", "display_plan": "Free", "providers": []string{"gemini"}, "models": []string{"gemini-3.5-flash", "private-preview"}, "usage": map[string]any{"requests": 67, "failed_requests": 4, "input_tokens": 36_100_000, "output_tokens": 3_000_000, "cache_read_tokens": 10_500_000, "total_tokens": 39_100_000, "total_usd": 75.75, "total_cny": 545.40, "price_coverage": 0.958}},
+			map[string]any{"auth_id": "codex-2f4ea6e8-geralddunno1058@outlook.de-plus.json", "status": "enabled", "display_email": "geralddunno1058@outlook.de", "display_plan": "Plus", "providers": []string{"codex"}, "models": []string{"gpt-5.6", "gpt-5.6-terra"}, "usage": map[string]any{"requests": 126, "failed_requests": 2, "input_tokens": 92_000_000, "output_tokens": 9_100_000, "cache_read_tokens": 68_000_000, "total_tokens": 101_100_000, "total_usd": 182.31, "total_cny": 1312.63, "price_coverage": 1.0}},
+			map[string]any{"auth_id": "claude-a1b2c3d4-design@example.com-pro.json", "status": "disabled", "status_reason": "认证文件已被禁用", "display_email": "design@example.com", "display_plan": "Pro", "providers": []string{"claude"}, "models": []string{"claude-sonnet-5"}, "usage": map[string]any{"requests": 91, "failed_requests": 1, "input_tokens": 58_300_000, "output_tokens": 5_700_000, "cache_read_tokens": 43_000_000, "total_tokens": 64_000_000, "total_usd": 121.47, "total_cny": 874.58, "price_coverage": 1.0}},
+			map[string]any{"auth_id": "gemini-c3d4e5f6-backup@example.com-free.json", "status": "deleted", "status_reason": "认证文件已从 CPA 认证文件列表中移除", "display_email": "backup@example.com", "display_plan": "Free", "providers": []string{"gemini"}, "models": []string{"gemini-3.5-flash", "private-preview"}, "usage": map[string]any{"requests": 67, "failed_requests": 4, "input_tokens": 36_100_000, "output_tokens": 3_000_000, "cache_read_tokens": 10_500_000, "total_tokens": 39_100_000, "total_usd": 75.75, "total_cny": 545.40, "price_coverage": 0.958}},
 		},
 		"series": []any{
 			map[string]any{"date": "2026-08-01", "requests": 34, "tokens": 25_000_000, "usd": 42.10, "cny": 303.12},

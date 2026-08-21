@@ -20,8 +20,8 @@ func (r *pluginRuntime) registerManagement(request managementRegistrationRequest
 	base := "/plugins/" + id
 	return managementRegistrationResponse{
 		Routes: []managementRoute{
-			{Method: http.MethodGet, Path: base + "/summary", Description: "按认证文件查询 Token 和 USD/CNY 等效成本。"},
-			{Method: http.MethodGet, Path: base + "/cycles", Description: "查询每个认证文件的额度统计周期。"},
+			{Method: http.MethodGet, Path: base + "/summary", Description: "查询统一账号用量视图、状态、Token 和 USD/CNY 等效成本。"},
+			{Method: http.MethodGet, Path: base + "/cycles", Description: "查询统一账号视图中的当前周期和完整历史周期。"},
 			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "立即观测 Codex 额度并检测周期重置；可用 auth_id 只检测一个认证文件。"},
 			{Method: http.MethodGet, Path: base + "/health", Description: "查询持久化和价格同步状态。"},
 			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "立即从配置的 HTTPS 来源同步模型价格。"},
@@ -48,10 +48,13 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 			Body: web.Dashboard(),
 		}
 	case strings.HasSuffix(path, "/summary") && strings.EqualFold(request.Method, http.MethodGet):
-		cfg, store, prices, _ := r.snapshot()
+		cfg, store, prices, monitor := r.snapshot()
+		if monitor != nil {
+			_ = monitor.syncAuthStatuses(time.Now().UTC())
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		report, err := buildReport(ctx, request.Query, cfg, store, prices)
+		report, err := buildReport(ctx, request.Query, cfg, store, prices, monitor)
 		if err != nil {
 			return jsonErrorResponse(http.StatusBadRequest, err.Error())
 		}
@@ -68,6 +71,9 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 		return jsonResponse(http.StatusOK, monitor.snapshotStatus())
 	case strings.HasSuffix(path, "/cycles") && strings.EqualFold(request.Method, http.MethodGet):
 		cfg, store, prices, monitor := r.snapshot()
+		if monitor != nil {
+			_ = monitor.syncAuthStatuses(time.Now().UTC())
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		report, err := buildCycleReport(ctx, request.Query, cfg, store, prices, monitor)

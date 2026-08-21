@@ -26,6 +26,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 - 按认证文件、模型、提供方和日期统计请求、失败、输入/输出/Reasoning/缓存 Token。
 - 自动观测 Codex 主用量、Code Review 和附加额度窗口；检测到官方到期或提前刷新后结束旧周期并创建新周期。
 - 以账号卡片聚合回看每个认证文件的当前和历史周期，展示实际起止时间、精确 Token、请求数及 USD/CNY 等效成本；多个窗口在不同时间重置时会形成不同长度的周期。
+- 认证文件与用量周期合并为统一账号用量表；默认显示启用账号，并可切换到禁用、已删除账号。每行展示当前周期，点击后可展开完整周期历史、Token/金额明细及提供方/模型明细。
 - 使用 BoltDB 保存逐请求用量，重启后不丢失；队列批量落盘，不阻塞模型响应。
 - 支持 OpenAI/Gemini 的“输入包含缓存”和 Anthropic 的“缓存独立计数”两种计价语义。
 - 逐请求应用上下文长度档位和 `service_tier` 价格，避免先聚合后错误套用高价档。
@@ -34,6 +35,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 - 同时返回 USD 和 CNY；CNY 使用配置中的固定汇率，报表会显示该汇率。
 - 内置中文仪表盘，自动复用面板凭据并支持 USD/CNY 一键切换；插件不会另行持久化 Management Key。
 - 账号列按 CPA 的 `{TYPE}-{KEY}-{EMAIL}-{PLAN}.json` 规则显示邮箱，并把首字母大写的 Plan 显示为 badge；不符合规则的逻辑 AuthID 保持原样。
+- 账号状态由 CPA 认证文件列表实时同步；禁用文件进入“禁用”页签，已从列表移除但仍有历史记录的文件进入“已删除”页签。删除状态不会删除历史用量。
 - 仪表盘支持 5 秒、10 秒、30 秒、1 分钟和 5 分钟自动刷新，默认禁用。
 - 在 CPA 插件管理页声明数据文件、保留时间、写入队列、汇率、时区、价格和 Provider 映射等可视化配置字段。
 - 不持久化客户端 API Key、认证文件内容、Access Token、额度响应正文或上游错误正文；认证信息只在额度请求期间保留于内存。
@@ -50,7 +52,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 
 CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插件商店并搜索 `CPA Usage Statistics`，选择安装即可。插件商店只负责发现和下载，实际版本来自本仓库的 GitHub Release；升级时发布新的 `vX.Y.Z` Release 即可，不需要修改商店条目。
 
-当前收录申请对应 `v0.5.3`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
+当前收录申请对应 `v0.5.4`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
 
 ## 构建与验证
 
@@ -167,13 +169,13 @@ volumes:
 
 ### GitHub Release 手动安装
 
-每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.5.3` 为例：
+每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.5.4` 为例：
 
 ```bash
-curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.3/cpa-usage-statistics_0.5.3_linux_amd64.zip
-curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.3/checksums.txt
-grep 'cpa-usage-statistics_0.5.3_linux_amd64.zip$' checksums.txt | sha256sum -c -
-unzip -o cpa-usage-statistics_0.5.3_linux_amd64.zip -d /tmp/cpa-usage-statistics
+curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.4/cpa-usage-statistics_0.5.4_linux_amd64.zip
+curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.4/checksums.txt
+grep 'cpa-usage-statistics_0.5.4_linux_amd64.zip$' checksums.txt | sha256sum -c -
+unzip -o cpa-usage-statistics_0.5.4_linux_amd64.zip -d /tmp/cpa-usage-statistics
 install -Dm755 /tmp/cpa-usage-statistics/cpa-usage-statistics.so \
   /path/to/CLIProxyAPI/plugins/linux/amd64/cpa-usage-statistics.so
 ```

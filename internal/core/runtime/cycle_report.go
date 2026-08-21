@@ -22,6 +22,8 @@ type cycleReportResponse struct {
 
 type accountCycleStats struct {
 	AuthID              string       `json:"auth_id"`
+	Status              string       `json:"status"`
+	StatusReason        string       `json:"status_reason,omitempty"`
 	AuthIndex           string       `json:"auth_index,omitempty"`
 	AuthName            string       `json:"auth_name,omitempty"`
 	DisplayEmail        string       `json:"display_email,omitempty"`
@@ -85,7 +87,7 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 			}
 			email, plan := parseAuthDisplay(displaySource)
 			account = &accountCycleStats{
-				AuthID: cycle.AuthID, AuthIndex: cycle.AuthIndex, AuthName: cycle.AuthName,
+				AuthID: cycle.AuthID, Status: "enabled", AuthIndex: cycle.AuthIndex, AuthName: cycle.AuthName,
 				DisplayEmail: email, DisplayPlan: plan, Provider: cycle.Provider,
 			}
 			accounts[cycle.AuthID] = account
@@ -122,12 +124,22 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 			if authFilter != "" && authFilter != status.AuthID && authFilter != status.AuthIndex && authFilter != status.AuthName {
 				continue
 			}
-			if accounts[status.AuthID] != nil {
-				continue
-			}
-			accounts[status.AuthID] = &accountCycleStats{
-				AuthID: status.AuthID, AuthIndex: status.AuthIndex, AuthName: status.AuthName,
-				DisplayEmail: status.DisplayEmail, DisplayPlan: status.DisplayPlan, Provider: status.Provider,
+			account := findCycleAccount(accounts, status)
+			if account == nil {
+				account = &accountCycleStats{
+					AuthID: status.AuthID, Status: status.Status, StatusReason: status.StatusReason, AuthIndex: status.AuthIndex, AuthName: status.AuthName,
+					DisplayEmail: status.DisplayEmail, DisplayPlan: status.DisplayPlan, Provider: status.Provider,
+				}
+				accounts[status.AuthID] = account
+			} else {
+				account.Status = status.Status
+				account.StatusReason = status.StatusReason
+				if account.AuthIndex == "" {
+					account.AuthIndex = status.AuthIndex
+				}
+				if account.AuthName == "" {
+					account.AuthName = status.AuthName
+				}
 			}
 		}
 	}
@@ -189,6 +201,15 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 	return response, nil
 }
 
+func findCycleAccount(accounts map[string]*accountCycleStats, status quotaAccountStatus) *accountCycleStats {
+	for _, account := range accounts {
+		if authIdentifiersMatch(account.AuthID, status.AuthID) || (status.AuthIndex != "" && account.AuthIndex == status.AuthIndex) || (status.AuthName != "" && authIdentifiersMatch(account.AuthName, status.AuthName)) {
+			return account
+		}
+	}
+	return nil
+}
+
 func applyQuotaStatus(account *accountCycleStats, monitor quotaMonitorStatus, usdToCNY float64) {
 	if account == nil {
 		return
@@ -196,7 +217,7 @@ func applyQuotaStatus(account *accountCycleStats, monitor quotaMonitorStatus, us
 	var quota *quotaAccountStatus
 	for index := range monitor.Accounts {
 		candidate := &monitor.Accounts[index]
-		if candidate.AuthID == account.AuthID || (candidate.AuthIndex != "" && candidate.AuthIndex == account.AuthIndex) || (candidate.AuthName != "" && candidate.AuthName == account.AuthName) {
+		if authIdentifiersMatch(candidate.AuthID, account.AuthID) || (candidate.AuthIndex != "" && candidate.AuthIndex == account.AuthIndex) || (candidate.AuthName != "" && authIdentifiersMatch(candidate.AuthName, account.AuthName)) {
 			quota = candidate
 			break
 		}
@@ -209,6 +230,8 @@ func applyQuotaStatus(account *accountCycleStats, monitor quotaMonitorStatus, us
 	account.QuotaLastObservedAt = quota.LastObservedAt
 	account.QuotaLastSuccessAt = quota.LastSuccessAt
 	account.QuotaError = quota.Error
+	account.Status = quota.Status
+	account.StatusReason = quota.StatusReason
 	if quota.UsedPercent == nil || *quota.UsedPercent <= 0 {
 		return
 	}

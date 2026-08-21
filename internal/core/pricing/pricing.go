@@ -32,7 +32,7 @@ type usageEvent = domain.UsageEvent
 
 const (
 	pluginID      = "cpa-usage-statistics"
-	pluginVersion = "0.5.3"
+	pluginVersion = "0.5.4"
 )
 
 func saturatingAddInt64(left, right int64) int64 {

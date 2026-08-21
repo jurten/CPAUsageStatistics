@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,6 +20,19 @@ type fakeQuotaHost struct {
 type queueQuotaHost struct {
 	t          *testing.T
 	callbackID string
+}
+
+type authStatusHost struct{}
+
+func (authStatusHost) Call(method string, _ any, response any) error {
+	if method != methodHostAuthList {
+		return errors.New("unexpected method")
+	}
+	*response.(*hostAuthListResponse) = hostAuthListResponse{Files: []hostAuthFileEntry{
+		{ID: "auth-enabled", AuthIndex: "index-enabled", Name: "codex-key-enabled@example.com-plus.json", Provider: "codex"},
+		{ID: "auth-disabled", AuthIndex: "index-disabled", Name: "codex-key-disabled@example.com-plus.json", Provider: "codex", Disabled: true},
+	}}
+	return nil
 }
 
 func (f *queueQuotaHost) Call(method string, request any, response any) error {
@@ -219,5 +233,30 @@ func TestQuotaMonitorPollContinuesAfterAccountFailure(t *testing.T) {
 		if account.AuthID == "auth-ok" && account.Error != "" {
 			t.Fatalf("successful account error = %q", account.Error)
 		}
+	}
+}
+
+func TestQuotaMonitorSyncAuthStatusesClassifiesDisabledAndDeleted(t *testing.T) {
+	cfg := testConfig(t)
+	store, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	store.enqueue(usageEvent{AuthID: "codex-key-deleted@example.com-plus.json", AuthIndex: "index-deleted", Provider: "codex", RequestedAt: time.Now().UTC(), TotalTokens: 10})
+	if err = store.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	monitor := &quotaMonitor{client: authStatusHost{}, store: store, pollInterval: time.Minute, status: quotaMonitorStatus{Enabled: false, Provider: "codex"}}
+	if err = monitor.syncAuthStatuses(time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	status := monitor.snapshotStatus()
+	got := make(map[string]string)
+	for _, account := range status.Accounts {
+		got[account.AuthID] = account.Status
+	}
+	if got["auth-enabled"] != "enabled" || got["auth-disabled"] != "disabled" || got["codex-key-deleted@example.com-plus.json"] != "deleted" {
+		t.Fatalf("statuses = %+v", got)
 	}
 }
