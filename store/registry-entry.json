@@ -1,0 +1,17 @@
+{
+  "id": "cpa-usage-statistics",
+  "name": "CPA Usage Statistics",
+  "description": "Tracks per-auth-file token usage and equivalent API cost, detects Codex quota reset cycles, and provides a Management Center dashboard with USD/CNY reporting.",
+  "author": "onevent",
+  "version": "0.5.3",
+  "repository": "https://github.com/onevent/CPAUsageStatistics",
+  "homepage": "https://github.com/onevent/CPAUsageStatistics",
+  "license": "MIT",
+  "tags": [
+    "Management",
+    "Usage",
+    "Statistics",
+    "Codex",
+    "Dashboard"
+  ]
+}

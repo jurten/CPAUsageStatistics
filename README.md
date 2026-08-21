@@ -1,12 +1,16 @@
 # CPA Usage Statistics
 
+[![CI](https://github.com/onevent/CPAUsageStatistics/actions/workflows/ci.yml/badge.svg)](https://github.com/onevent/CPAUsageStatistics/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/onevent/CPAUsageStatistics?display_name=tag&sort=semver)](https://github.com/onevent/CPAUsageStatistics/releases/latest)
+[![License](https://img.shields.io/github/license/onevent/CPAUsageStatistics)](LICENSE)
+
 面向 [CLIProxyAPI（CPA）](https://github.com/router-for-me/CLIProxyAPI) 的原生动态库插件。它以 CPA `UsageRecord.AuthID` 为账号键，按认证文件统计请求和 Token，并显示美元与人民币等效 API 成本。
 
 > 金额是按当前模型价格和配置汇率计算的估算值，不是 OAuth 或订阅账号的实际账单。
 
 ## 插件机制结论
 
-本项目按 CPA `v7.2.120` 和 `v7.2.122` 的实际源码契约实现：
+本项目按 CPA `v7.2.137` 的实际源码契约实现，并保持对同一插件 ABI 的向后兼容：
 
 - CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`。
 - 动态库导出 `cliproxy_plugin_init`，通过 ABI v1 返回 `call`、`free_buffer`、`shutdown` 三个函数指针。
@@ -36,11 +40,17 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 
 ## 兼容性
 
-- CLIProxyAPI：已核对 `v7.2.120`、`v7.2.122` 的 ABI 和 Usage/Management 契约。
+- CLIProxyAPI：已核对 `v7.2.137` 的 ABI、Usage、Management 和插件商店契约。
 - Go：`1.26` 或更高版本，构建机需启用 CGO。
-- 平台：macOS、Linux、FreeBSD；Go 的 `c-shared` 也可构建 Windows DLL，当前 ABI 冒烟脚本不在 Windows 执行。
-- CPA `v7.2.122` 官方 Linux 镜像使用 Debian bookworm；本项目的 Linux 发布目标使用相同的 `golang:1.26-bookworm` 构建环境。
+- 平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64。Go 的 `c-shared` 也可在其他支持 CGO 的目标上构建；Windows 当前不执行本地 ABI 冒烟脚本。
+- CPA `v7.2.137` 官方 Linux 镜像使用 Debian bookworm；本项目的 Linux 发布目标使用相同的 `golang:1.26-bookworm` 构建环境。
 - 预构建 Linux 动态库要求 `glibc 2.34+`；可直接用于 CPA 官方 Debian bookworm 镜像及 Ubuntu 22.04/24.04。
+
+## 从 CPA 插件商店安装
+
+CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插件商店并搜索 `CPA Usage Statistics`，选择安装即可。插件商店只负责发现和下载，实际版本来自本仓库的 GitHub Release；升级时发布新的 `vX.Y.Z` Release 即可，不需要修改商店条目。
+
+当前收录申请对应 `v0.5.3`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
 
 ## 构建与验证
 
@@ -96,6 +106,8 @@ make preview
 
 ## 安装
 
+如果 CPA 版本已经包含插件商店，优先使用上面的商店安装方式。下面是没有商店或需要固定版本时的手动安装方式。
+
 1. 把动态库复制到 CPA 插件目录。以 Linux x86_64 为例：
 
    ```bash
@@ -150,6 +162,21 @@ volumes:
 ```
 
 裸机运行 CPA 时也必须保证运行用户对配置中的 `data_file` 和价格 `cache_file` 所在目录有写权限。
+
+### GitHub Release 手动安装
+
+每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.5.3` 为例：
+
+```bash
+curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.3/cpa-usage-statistics_0.5.3_linux_amd64.zip
+curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.3/checksums.txt
+grep 'cpa-usage-statistics_0.5.3_linux_amd64.zip$' checksums.txt | sha256sum -c -
+unzip -o cpa-usage-statistics_0.5.3_linux_amd64.zip -d /tmp/cpa-usage-statistics
+install -Dm755 /tmp/cpa-usage-statistics/cpa-usage-statistics.so \
+  /path/to/CLIProxyAPI/plugins/linux/amd64/cpa-usage-statistics.so
+```
+
+下载其他架构时，将文件名中的 `linux_amd64` 替换为 `linux_arm64`；安装后按常规方式合并配置并重启 CPA。
 
 ## 管理 API
 
