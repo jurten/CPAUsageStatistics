@@ -36,4 +36,4 @@ make preview
 
 ## 发布
 
-维护者先更新 `internal/core/contract/types.go` 中的 `PluginVersion`，再创建同版本标签，例如 `v0.5.4`。GitHub Actions 会构建商店要求的平台 ZIP 和 `checksums.txt`，并发布 GitHub Release。
+维护者先更新 `internal/core/contract/types.go` 中的 `PluginVersion`，再创建同版本标签，例如 `v0.6.0`。GitHub Actions 会构建商店要求的平台 ZIP 和 `checksums.txt`，并发布 GitHub Release。

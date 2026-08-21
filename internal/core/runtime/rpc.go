@@ -71,8 +71,8 @@ func pluginRegistration() registration {
 		Metadata: pluginMetadata{
 			Name:             pluginName,
 			Version:          pluginVersion,
-			Author:           "onevent",
-			GitHubRepository: "https://github.com/onevent/CPAUsageStatistics",
+			Author:           "Oniokey",
+			GitHubRepository: "https://github.com/Oniokey/CPAUsageStatistics",
 			Logo:             "",
 			ConfigFields: []configField{
 				{Name: "data_file", Type: "string", Description: "BoltDB 用量数据库路径；相对路径以 CPA 工作目录为基准。"},

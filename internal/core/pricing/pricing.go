@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
-	"github.com/onevent/cpa-usage-statistics/internal/core/normalize"
+	"github.com/Oniokey/CPAUsageStatistics/internal/core/domain"
+	"github.com/Oniokey/CPAUsageStatistics/internal/core/normalize"
 )
 
 type Config struct {
@@ -32,7 +32,7 @@ type usageEvent = domain.UsageEvent
 
 const (
 	pluginID      = "cpa-usage-statistics"
-	pluginVersion = "0.5.4"
+	pluginVersion = "0.6.0"
 )
 
 func saturatingAddInt64(left, right int64) int64 {

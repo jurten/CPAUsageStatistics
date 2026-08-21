@@ -1,4 +1,4 @@
-module github.com/onevent/cpa-usage-statistics
+module github.com/Oniokey/CPAUsageStatistics
 
 go 1.26.0
 

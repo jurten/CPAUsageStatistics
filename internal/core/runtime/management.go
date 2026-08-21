@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/onevent/cpa-usage-statistics/internal/core/web"
+	"github.com/Oniokey/CPAUsageStatistics/internal/core/web"
 )
 
 var dashboardHTML = web.Dashboard()

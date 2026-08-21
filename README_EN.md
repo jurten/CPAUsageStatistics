@@ -36,7 +36,7 @@ latest GitHub Release.
 
 If the plugin is not visible yet, the store-maintainer pull request may still
 be pending or CPA may be using a cached registry. Manual installation is
-available from the [latest release](https://github.com/onevent/CPAUsageStatistics/releases/latest).
+available from the [latest release](https://github.com/Oniokey/CPAUsageStatistics/releases/latest).
 
 ## Manual configuration
 

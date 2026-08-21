@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
+	"github.com/Oniokey/CPAUsageStatistics/internal/core/domain"
 	bolt "go.etcd.io/bbolt"
 )
 

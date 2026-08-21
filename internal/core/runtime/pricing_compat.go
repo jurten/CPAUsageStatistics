@@ -2,8 +2,8 @@ package runtime
 
 import (
 	"context"
-	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
-	pricingpkg "github.com/onevent/cpa-usage-statistics/internal/core/pricing"
+	"github.com/Oniokey/CPAUsageStatistics/internal/core/domain"
+	pricingpkg "github.com/Oniokey/CPAUsageStatistics/internal/core/pricing"
 	"math"
 	"testing"
 )

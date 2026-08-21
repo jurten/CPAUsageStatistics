@@ -2,7 +2,7 @@
 // Runtime implementation details live in the runtime package.
 package core
 
-import "github.com/onevent/cpa-usage-statistics/internal/core/runtime"
+import "github.com/Oniokey/CPAUsageStatistics/internal/core/runtime"
 
 const ABIVersion = runtime.ABIVersion
 

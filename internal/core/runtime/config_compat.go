@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	configpkg "github.com/onevent/cpa-usage-statistics/internal/core/config"
+	configpkg "github.com/Oniokey/CPAUsageStatistics/internal/core/config"
 )
 
 type pluginConfig = configpkg.Config

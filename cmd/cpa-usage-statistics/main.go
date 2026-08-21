@@ -55,7 +55,7 @@ import (
 	"sync"
 	"unsafe"
 
-	core "github.com/onevent/cpa-usage-statistics/internal/core"
+	core "github.com/Oniokey/CPAUsageStatistics/internal/core"
 )
 
 func main() {}

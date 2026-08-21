@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
+	"github.com/Oniokey/CPAUsageStatistics/internal/core/domain"
 	"gopkg.in/yaml.v3"
 )
 

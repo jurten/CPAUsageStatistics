@@ -1,8 +1,8 @@
 # CPA Usage Statistics
 
-[![CI](https://github.com/onevent/CPAUsageStatistics/actions/workflows/ci.yml/badge.svg)](https://github.com/onevent/CPAUsageStatistics/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/onevent/CPAUsageStatistics?display_name=tag&sort=semver)](https://github.com/onevent/CPAUsageStatistics/releases/latest)
-[![License](https://img.shields.io/github/license/onevent/CPAUsageStatistics)](LICENSE)
+[![CI](https://github.com/Oniokey/CPAUsageStatistics/actions/workflows/ci.yml/badge.svg)](https://github.com/Oniokey/CPAUsageStatistics/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Oniokey/CPAUsageStatistics?display_name=tag&sort=semver)](https://github.com/Oniokey/CPAUsageStatistics/releases/latest)
+[![License](https://img.shields.io/github/license/Oniokey/CPAUsageStatistics)](LICENSE)
 
 面向 [CLIProxyAPI（CPA）](https://github.com/router-for-me/CLIProxyAPI) 的原生动态库插件。它以 CPA `UsageRecord.AuthID` 为账号键，按认证文件统计请求和 Token，并显示美元与人民币等效 API 成本。
 
@@ -52,7 +52,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 
 CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插件商店并搜索 `CPA Usage Statistics`，选择安装即可。插件商店只负责发现和下载，实际版本来自本仓库的 GitHub Release；升级时发布新的 `vX.Y.Z` Release 即可，不需要修改商店条目。
 
-当前收录申请对应 `v0.5.4`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
+当前收录申请对应 `v0.6.0`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
 
 ## 构建与验证
 
@@ -169,13 +169,13 @@ volumes:
 
 ### GitHub Release 手动安装
 
-每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.5.4` 为例：
+每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.6.0` 为例：
 
 ```bash
-curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.4/cpa-usage-statistics_0.5.4_linux_amd64.zip
-curl -fL -O https://github.com/onevent/CPAUsageStatistics/releases/download/v0.5.4/checksums.txt
-grep 'cpa-usage-statistics_0.5.4_linux_amd64.zip$' checksums.txt | sha256sum -c -
-unzip -o cpa-usage-statistics_0.5.4_linux_amd64.zip -d /tmp/cpa-usage-statistics
+curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.0/cpa-usage-statistics_0.6.0_linux_amd64.zip
+curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.0/checksums.txt
+grep 'cpa-usage-statistics_0.6.0_linux_amd64.zip$' checksums.txt | sha256sum -c -
+unzip -o cpa-usage-statistics_0.6.0_linux_amd64.zip -d /tmp/cpa-usage-statistics
 install -Dm755 /tmp/cpa-usage-statistics/cpa-usage-statistics.so \
   /path/to/CLIProxyAPI/plugins/linux/amd64/cpa-usage-statistics.so
 ```

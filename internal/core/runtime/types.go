@@ -1,6 +1,6 @@
 package runtime
 
-import "github.com/onevent/cpa-usage-statistics/internal/core/contract"
+import "github.com/Oniokey/CPAUsageStatistics/internal/core/contract"
 
 const (
 	pluginID          = contract.PluginID

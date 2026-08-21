@@ -37,7 +37,7 @@ func TestRegistrationDeclaresUsageAndManagementCapabilities(t *testing.T) {
 	if metadata["Name"] != "CPA Usage Statistics" {
 		t.Fatalf("metadata Name = %#v", metadata["Name"])
 	}
-	if metadata["Version"] != pluginVersion || metadata["Author"] != "onevent" {
+	if metadata["Version"] != pluginVersion || metadata["Author"] != "Oniokey" {
 		t.Fatalf("metadata = %+v", metadata)
 	}
 	fields, ok := metadata["ConfigFields"].([]any)
