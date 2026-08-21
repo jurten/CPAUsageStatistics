@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"fmt"
@@ -99,4 +99,9 @@ func (r *pluginRuntime) shutdown() {
 	if prices != nil {
 		prices.close()
 	}
+}
+
+// Shutdown releases the plugin runtime resources.
+func Shutdown() {
+	globalRuntime.shutdown()
 }

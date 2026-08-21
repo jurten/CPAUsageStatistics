@@ -50,11 +50,12 @@ extern void cliproxyPluginShutdown(void);
 import "C"
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 	"unsafe"
+
+	core "github.com/onevent/cpa-usage-statistics/internal/core"
 )
 
 func main() {}
@@ -70,13 +71,14 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 		return 1
 	}
 	nativeHostMu.Lock()
-	if host != nil && uint32(host.abi_version) == abiVersion && host.call != nil {
+	if host != nil && uint32(host.abi_version) == core.ABIVersion && host.call != nil {
 		nativeHostAPI = host
 	} else {
 		nativeHostAPI = nil
 	}
 	nativeHostMu.Unlock()
-	plugin.abi_version = C.uint32_t(abiVersion)
+	core.SetHostCaller(callNativeHost)
+	plugin.abi_version = C.uint32_t(core.ABIVersion)
 	plugin.call = C.cliproxy_plugin_call_fn(C.cliproxyPluginCall)
 	plugin.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)
 	plugin.shutdown = C.cliproxy_plugin_shutdown_fn(C.cliproxyPluginShutdown)
@@ -90,16 +92,16 @@ func cliproxyPluginCall(method *C.char, request *C.uint8_t, requestLen C.size_t,
 		response.len = 0
 	}
 	if method == nil {
-		writeResponse(response, marshalError("invalid_method", "method is required", 0))
+		writeResponse(response, core.MarshalError("invalid_method", "method is required", 0))
 		return 1
 	}
 	var requestBytes []byte
 	if request != nil && requestLen > 0 {
 		requestBytes = C.GoBytes(unsafe.Pointer(request), C.int(requestLen))
 	}
-	raw, err := dispatch(C.GoString(method), requestBytes)
+	raw, err := core.Dispatch(C.GoString(method), requestBytes)
 	if err != nil {
-		writeResponse(response, marshalError("plugin_error", err.Error(), 0))
+		writeResponse(response, core.MarshalError("plugin_error", err.Error(), 0))
 		return 1
 	}
 	writeResponse(response, raw)
@@ -116,7 +118,8 @@ func cliproxyPluginFree(ptr unsafe.Pointer, length C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
-	globalRuntime.shutdown()
+	core.Shutdown()
+	core.SetHostCaller(nil)
 	nativeHostMu.Lock()
 	nativeHostAPI = nil
 	nativeHostMu.Unlock()
@@ -160,27 +163,4 @@ func writeResponse(response *C.cliproxy_buffer, raw []byte) {
 	}
 	response.ptr = ptr
 	response.len = C.size_t(len(raw))
-}
-
-func marshalOK(value any) ([]byte, error) {
-	result, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(envelope{OK: true, Result: result})
-}
-
-func marshalError(code, message string, status int) []byte {
-	raw, err := json.Marshal(envelope{
-		OK: false,
-		Error: &envelopeError{
-			Code:       code,
-			Message:    message,
-			HTTPStatus: status,
-		},
-	})
-	if err != nil {
-		return []byte(fmt.Sprintf(`{"ok":false,"error":{"code":"plugin_error","message":%q}}`, err.Error()))
-	}
-	return raw
 }

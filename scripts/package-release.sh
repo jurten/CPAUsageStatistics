@@ -8,7 +8,7 @@ out_dir="${1:-dist/release}"
 version="${PLUGIN_VERSION:-}"
 
 if [[ -z "${version}" ]]; then
-  version="$(sed -n 's/^[[:space:]]*pluginVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' types.go | head -n 1)"
+  version="$(awk -F'"' '/pluginVersion/{print $2; exit}' internal/core/types.go)"
 fi
 if [[ -z "${version}" ]]; then
   echo "Cannot determine plugin version" >&2
@@ -34,7 +34,7 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf "${build_dir}"' EXIT
 
 library="${plugin_id}.${extension}"
-CGO_ENABLED=1 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -buildmode=c-shared -o "${build_dir}/${library}" .
+CGO_ENABLED=1 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -buildmode=c-shared -o "${build_dir}/${library}" ./cmd/cpa-usage-statistics
 rm -f "${build_dir}/${plugin_id}.h"
 
 mkdir -p "${out_dir}"

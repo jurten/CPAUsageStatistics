@@ -12,7 +12,7 @@
 
 本项目按 CPA `v7.2.137` 的实际源码契约实现，并保持对同一插件 ABI 的向后兼容：
 
-- CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`。
+- CPA 从 `plugins/<GOOS>/<GOARCH>/` 或 `plugins/` 发现 `.dylib`、`.so`、`.dll`；仓库内部以 `cmd/cpa-usage-statistics/` 承载原生 ABI 适配层，以 `internal/core/` 承载业务实现、嵌入仪表盘和测试。
 - 动态库导出 `cliproxy_plugin_init`，通过 ABI v1 返回 `call`、`free_buffer`、`shutdown` 三个函数指针。
 - 能力通过 JSON RPC 注册；本插件声明 `usage_plugin` 和 `management_api`，并通过只读 Host Callback 获取认证文件列表、认证信息和 Codex 官方额度快照。
 - 每次请求完成后，`usage.handle` 会收到 Provider、Model、`AuthID`、`AuthIndex`、失败状态、延迟以及细分 Token。
@@ -53,6 +53,8 @@ CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插�
 当前收录申请对应 `v0.5.3`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
 
 ## 构建与验证
+
+仓库结构和依赖方向见 [docs/architecture.md](docs/architecture.md)。核心实现集中在 `internal/core/`，`cmd/cpa-usage-statistics/` 只保留 CPA 原生 ABI 入口，便于后续升级 CPA 契约时隔离影响面。
 
 ```bash
 make verify
@@ -117,7 +119,7 @@ make preview
 
    ARM64 服务器请改用 `plugins/linux/arm64/` 和 `dist/linux/arm64/`。
 
-2. 将 [config.example.yaml](./config.example.yaml) 中的 `remote-management` 和 `plugins` 配置合并到 CPA 的 `config.yaml`。最小配置：
+2. 将 [examples/config.yaml](./examples/config.yaml) 中的 `remote-management` 和 `plugins` 配置合并到 CPA 的 `config.yaml`。最小配置：
 
    ```yaml
    remote-management:
@@ -231,7 +233,7 @@ USD = 未缓存输入 × input
 - Reasoning Token 通常已包含在 Output Token 中，只展示，不再次相加。
 - 查询历史记录时使用当前价格簿重新估算，因此修改价格会同步修正历史估算。
 
-完整价格覆盖、上下文档位、Priority/Fast 服务等级和手工覆盖示例见 [config.example.yaml](./config.example.yaml)。
+完整价格覆盖、上下文档位、Priority/Fast 服务等级和手工覆盖示例见 [examples/config.yaml](./examples/config.yaml)。
 
 ## 数据边界
 

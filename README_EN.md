@@ -54,7 +54,7 @@ plugins:
       usd_to_cny: 7.20
 ```
 
-See [`config.example.yaml`](config.example.yaml) and the Chinese
+See [`examples/config.yaml`](examples/config.yaml) and the Chinese
 [`README.md`](README.md) for the complete configuration and API reference.
 
 ## Build and test

@@ -1,9 +1,11 @@
-package main
+package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 const (
@@ -16,6 +18,18 @@ type hostRPCClient interface {
 	Call(method string, request any, response any) error
 }
 
+var (
+	hostCallerMu sync.RWMutex
+	hostCaller   func(string, []byte) ([]byte, error)
+)
+
+// SetHostCaller supplies the CPA host callback used by quota monitoring.
+func SetHostCaller(caller func(string, []byte) ([]byte, error)) {
+	hostCallerMu.Lock()
+	hostCaller = caller
+	hostCallerMu.Unlock()
+}
+
 type nativeHostRPCClient struct{}
 
 func (nativeHostRPCClient) Call(method string, request any, response any) error {
@@ -23,7 +37,13 @@ func (nativeHostRPCClient) Call(method string, request any, response any) error 
 	if err != nil {
 		return fmt.Errorf("序列化 CPA host 请求失败: %w", err)
 	}
-	rawResponse, callErr := callNativeHost(method, rawRequest)
+	hostCallerMu.RLock()
+	caller := hostCaller
+	hostCallerMu.RUnlock()
+	if caller == nil {
+		return errors.New("CPA host callback 不可用")
+	}
+	rawResponse, callErr := caller(method, rawRequest)
 	if callErr != nil && len(rawResponse) == 0 {
 		return callErr
 	}

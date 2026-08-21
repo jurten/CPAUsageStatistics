@@ -24,7 +24,7 @@ all: verify
 
 build:
 	mkdir -p "$(DIST_DIR)"
-	go build -trimpath -buildmode=c-shared -o "$(PLUGIN)" .
+	go build -trimpath -buildmode=c-shared -o "$(PLUGIN)" ./cmd/cpa-usage-statistics
 	rm -f "$(HEADER)"
 
 test:

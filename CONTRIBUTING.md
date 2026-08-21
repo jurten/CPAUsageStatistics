@@ -23,7 +23,7 @@ make abi-smoke
 修改仪表盘时，额外执行：
 
 ```bash
-node --check <(sed -n '/<script>/,/<\/script>/p' web/dashboard.html | sed '1d;$d')
+node --check <(sed -n '/<script>/,/<\/script>/p' internal/core/web/dashboard.html | sed '1d;$d')
 make preview
 ```
 
@@ -36,4 +36,4 @@ make preview
 
 ## 发布
 
-维护者先更新 `types.go` 中的 `pluginVersion`，再创建同版本标签，例如 `v0.5.3`。GitHub Actions 会构建商店要求的平台 ZIP 和 `checksums.txt`，并发布 GitHub Release。
+维护者先更新 `internal/core/types.go` 中的 `pluginVersion`，再创建同版本标签，例如 `v0.5.3`。GitHub Actions 会构建商店要求的平台 ZIP 和 `checksums.txt`，并发布 GitHub Release。

@@ -26,5 +26,5 @@ jobs:
       - name: Dashboard JavaScript syntax
         shell: bash
         run: |
-          sed -n '/<script>/,/<\/script>/p' web/dashboard.html | sed '1d;$d' > /tmp/dashboard.js
+          sed -n '/<script>/,/<\/script>/p' internal/core/web/dashboard.html | sed '1d;$d' > /tmp/dashboard.js
           node --check /tmp/dashboard.js

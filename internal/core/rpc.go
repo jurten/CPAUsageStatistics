@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/json"
@@ -53,6 +53,16 @@ func dispatch(method string, raw []byte) ([]byte, error) {
 	default:
 		return marshalError("unknown_method", "unknown method: "+method, http.StatusNotFound), nil
 	}
+}
+
+// Dispatch routes one CPA JSON-RPC request to the plugin runtime.
+func Dispatch(method string, raw []byte) ([]byte, error) {
+	return dispatch(method, raw)
+}
+
+// MarshalError builds a CPA error envelope for the native ABI adapter.
+func MarshalError(code, message string, status int) []byte {
+	return marshalError(code, message, status)
 }
 
 func pluginRegistration() registration {

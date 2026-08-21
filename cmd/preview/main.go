@@ -13,7 +13,7 @@ import (
 func main() {
 	address := flag.String("addr", "127.0.0.1:8766", "preview server address")
 	flag.Parse()
-	dashboard, err := os.ReadFile("web/dashboard.html")
+	dashboard, err := os.ReadFile("internal/core/web/dashboard.html")
 	if err != nil {
 		log.Fatal(err)
 	}

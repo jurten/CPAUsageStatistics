@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 release_dir="${1:-dist/release}"
-version="$(sed -n 's/^[[:space:]]*pluginVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' types.go | head -n 1)"
+version="$(awk -F'"' '/pluginVersion/{print $2; exit}' internal/core/types.go)"
 if [[ -z "${version}" ]]; then
   echo "Cannot determine plugin version" >&2
   exit 1

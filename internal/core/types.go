@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/json"
@@ -15,6 +15,9 @@ const (
 	abiVersion        = 1
 	schemaVersion     = 1
 )
+
+// ABIVersion is the CPA plugin ABI version implemented by this package.
+const ABIVersion uint32 = abiVersion
 
 type envelope struct {
 	OK     bool            `json:"ok"`
