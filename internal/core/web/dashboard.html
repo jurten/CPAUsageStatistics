@@ -104,6 +104,8 @@
     th, td { padding: 11px 13px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
     th { color: var(--muted); font-size: 11px; font-weight: 650; background: var(--panel-alt); }
     th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    .accounts-table th, .accounts-table .account-row > td { text-align: center; vertical-align: middle; }
+    .accounts-table .account-line, .accounts-table .account-cycle-state { justify-content: center; }
     tbody tr:last-child td { border-bottom: 0; }
     tbody tr:hover { background: var(--brand-soft); }
     .account { max-width: 330px; font-weight: 650; }
@@ -112,18 +114,9 @@
     .plan-badge { flex: none; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); background: var(--panel-alt); font-size: 10px; font-weight: 650; }
     .account-row { cursor: pointer; }
     .account-row > td { transition: background .16s ease; }
-    .account-row.expanded > td { background: var(--brand-soft); }
-    .account-detail-row > td { padding: 0; background: var(--bg); }
-    .account-detail-row:hover { background: transparent; }
-    .account-status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); background: var(--panel-alt); font-size: 11px; font-weight: 650; }
-    .account-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--subtle); }
-    .account-status.enabled { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--line)); }
-    .account-status.enabled::before { background: var(--success); }
-    .account-status.disabled { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
-    .account-status.disabled::before { background: var(--warn); }
-    .account-status.deleted { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
-    .account-status.deleted::before { background: var(--danger); }
+    .account-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
     .account-cycle-cell { min-width: 180px; text-align: left !important; }
+    .accounts-table .account-cycle-cell { text-align: center !important; }
     .account-cycle-state { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
     .account-cycle-range { margin-top: 3px; color: var(--muted); font-size: 11px; }
     .account-quota-cell { min-width: 90px; font-variant-numeric: tabular-nums; }
@@ -133,6 +126,15 @@
     .account-tab.active { border-bottom-color: var(--brand); color: var(--text); background: var(--panel-alt); }
     .account-tab-count { display: inline-flex; min-width: 18px; justify-content: center; margin-left: 4px; padding: 0 4px; border-radius: 999px; background: var(--panel); font-size: 10px; }
     .account-details-compat { display: none; }
+    .account-detail-view[hidden] { display: none; }
+    .account-detail-view { overflow: hidden; }
+    .account-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .account-detail-head-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .account-detail-head-main > div { min-width: 0; }
+    .account-detail-head .account-line { font-weight: 700; }
+    .account-detail-back { flex: none; }
+    .account-detail-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .account-detail-body { padding: 14px 0 0; }
     .detail-meta { margin: 0 15px 14px; padding: 10px 11px; border-radius: 8px; color: var(--muted); background: var(--panel); font-size: 11px; }
     .detail-meta strong { color: var(--text); font-weight: 650; }
     .detail-usage-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 15px 14px; }
@@ -249,6 +251,7 @@
     </header>
 
     <div id="alert" class="alert" role="alert"></div>
+    <div id="dashboard-list-view">
 
     <section class="cards" aria-label="用量概览">
       <article class="card"><div id="total-cost-label" class="label">等效成本（USD）</div><div id="total-cost" class="value">—</div><div id="cost-sub" class="sub">当前价格簿估算</div></article>
@@ -286,8 +289,8 @@
         <button class="account-tab" type="button" role="tab" aria-selected="false" data-status="deleted">已删除 <span class="account-tab-count">0</span></button>
       </div>
       <div class="table-wrap">
-        <table>
-          <thead><tr><th>邮箱 / 套餐</th><th>状态</th><th>当前周期</th><th>请求</th><th>Token 用量</th><th id="amount-header">金额（USD）</th><th>额度使用</th></tr></thead>
+        <table class="accounts-table">
+          <thead><tr><th>邮箱 / 套餐</th><th>当前周期</th><th>请求</th><th>Token 用量</th><th id="amount-header">金额（USD）</th><th>额度使用</th><th id="estimate-header">预估额度（USD）</th></tr></thead>
           <tbody id="accounts"><tr><td colspan="7" class="empty">正在连接并加载账号用量</td></tr></tbody>
         </table>
       </div>
@@ -302,6 +305,18 @@
           <tbody id="missing"><tr><td colspan="4" class="empty">暂无数据</td></tr></tbody>
         </table>
       </div>
+    </section>
+    </div>
+
+    <section id="account-detail-view" class="panel account-detail-view" hidden aria-labelledby="account-detail-title">
+      <div class="panel-head account-detail-head">
+        <div class="account-detail-head-main">
+          <button id="account-detail-back" class="account-detail-back" type="button">返回账号列表</button>
+          <div><h2 id="account-detail-title">账号详情</h2><span id="account-detail-subtitle" class="muted">—</span></div>
+        </div>
+        <div class="account-detail-actions"><span id="account-detail-status" class="muted"></span><button id="account-detail-refresh" class="cycle-account-refresh" type="button">检测周期</button></div>
+      </div>
+      <div id="account-detail-body" class="account-detail-body"></div>
     </section>
 
     <footer id="footer-note">正在安全复用 CPA Management Center 的登录凭据。</footer>
@@ -360,7 +375,7 @@
       let autoRefreshTimer = 0;
       let accountStatusFilter = 'enabled';
       let accountSelectionFilter = '';
-      const expandedAccountIDs = new Set();
+      let activeAccountID = accountIDFromLocation();
       const refreshingCycleAccounts = new Set();
 
       const usd = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 4 });
@@ -484,6 +499,33 @@
       function sameAccount(left, right) {
         return Boolean(left && right && (left.auth_id === right.auth_id || (left.auth_index && left.auth_index === right.auth_index) || (left.auth_name && left.auth_name === right.auth_name)));
       }
+      function accountIDFromLocation() {
+        const hash = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash;
+        return new URLSearchParams(hash).get('account') || '';
+      }
+      function navigateToAccount(authID, replace) {
+        const url = new URL(location.href);
+        url.hash = authID ? new URLSearchParams({ account: authID }).toString() : '';
+        const state = authID ? { accountDetail: true } : null;
+        if (replace) history.replaceState(state, '', url);
+        else history.pushState(state, '', url);
+        activeAccountID = authID || '';
+        renderAccountDetail();
+      }
+      function mergedAccounts(accounts) {
+        const cycleAccounts = latestCycleReport && latestCycleReport.accounts || [];
+        const all = [];
+        const used = new Set();
+        for (const account of accounts || []) {
+          const cycle = cycleAccounts.find(item => sameAccount(account, item));
+          all.push({ ...account, ...(cycle || {}), usage: account.usage || {} });
+          if (cycle) used.add(cycle.auth_id);
+        }
+        for (const cycle of cycleAccounts) {
+          if (!used.has(cycle.auth_id) && !all.some(account => sameAccount(account, cycle))) all.push({ ...cycle, usage: {} });
+        }
+        return all;
+      }
       function selectedCurrency() {
         return byId('currency').value === 'CNY' ? 'CNY' : 'USD';
       }
@@ -509,19 +551,7 @@
       function renderAccounts(accounts) {
         const body = byId('accounts');
         body.replaceChildren();
-        const cycleAccounts = latestCycleReport && latestCycleReport.accounts || [];
-        const all = [];
-        const used = new Set();
-        for (const account of accounts) {
-          const cycle = cycleAccounts.find(item => sameAccount(account, item));
-          all.push({ ...account, ...(cycle || {}), usage: account.usage || {} });
-          if (cycle) used.add(cycle.auth_id);
-        }
-        for (const cycle of cycleAccounts) {
-          if (!used.has(cycle.auth_id) && !all.some(account => sameAccount(account, cycle))) {
-            all.push({ ...cycle, usage: {} });
-          }
-        }
+        const all = mergedAccounts(accounts);
         const counts = { enabled: 0, disabled: 0, deleted: 0 };
         for (const account of all) counts[account.status || 'enabled'] = (counts[account.status || 'enabled'] || 0) + 1;
         for (const tab of byId('account-tabs').querySelectorAll('.account-tab')) {
@@ -541,19 +571,15 @@
         }
         for (const account of filtered) {
           const row = document.createElement('tr');
-          row.className = 'account-row' + (expandedAccountIDs.has(account.auth_id) ? ' expanded' : '');
+          row.className = 'account-row';
           row.dataset.authId = account.auth_id;
+          row.tabIndex = 0;
+          row.setAttribute('role', 'link');
+          row.setAttribute('aria-label', '查看 ' + (account.display_email || account.auth_name || account.auth_id) + ' 的账号详情');
           const cycles = account.cycles || [];
           const current = cycles.find(cycle => cycle.status === 'active') || cycles[0];
           const usage = current && current.usage ? current.usage : (account.usage || {});
           accountCell(row, account);
-          const statusCell = document.createElement('td');
-          const status = document.createElement('span');
-          status.className = 'account-status ' + (account.status || 'enabled');
-          status.textContent = ({ enabled: '启用', disabled: '禁用', deleted: '已删除' })[account.status || 'enabled'] || '未知';
-          statusCell.appendChild(status);
-          if (account.status_reason) statusCell.title = account.status_reason;
-          row.appendChild(statusCell);
           const cycleCell = document.createElement('td');
           cycleCell.className = 'account-cycle-cell';
           const cycleState = document.createElement('div');
@@ -578,51 +604,72 @@
           quotaCell.textContent = account.used_percent == null ? '—' : Number(account.used_percent).toFixed(1) + '%';
           if (account.quota_error) quotaCell.title = account.quota_error;
           row.appendChild(quotaCell);
+          const estimateCell = document.createElement('td');
+          estimateCell.className = 'account-quota-cell';
+          estimateCell.textContent = account.estimated_quota_usd == null ? '—' : formatAmount(account.estimated_quota_usd, account.estimated_quota_cny, latestReport.currency.usd_to_cny);
+          estimateCell.title = account.quota_estimate_basis || (account.quota_error || '当前周期等效成本按已使用百分比反推');
+          row.appendChild(estimateCell);
           body.appendChild(row);
-          const detail = document.createElement('tr');
-          detail.className = 'account-detail-row';
-          detail.hidden = !expandedAccountIDs.has(account.auth_id);
-          const detailCell = document.createElement('td');
-          detailCell.colSpan = 7;
-          const detailRoot = document.createElement('div');
-          detailRoot.className = 'cycle-account-card';
-          detailRoot.style.border = '0';
-          detailRoot.style.borderRadius = '0';
-          const meta = document.createElement('div');
-          meta.className = 'detail-meta';
-          const metaStrong = document.createElement('strong');
-          metaStrong.textContent = '账号详情';
-          meta.appendChild(metaStrong);
-          const metaText = document.createElement('span');
-          metaText.textContent = ' · ' + (account.status_reason || '可查看当前周期、完整历史周期及用量明细');
-          meta.appendChild(metaText);
-          const detect = document.createElement('button');
-          detect.type = 'button';
-          detect.className = 'cycle-account-refresh';
-          detect.dataset.authId = account.auth_id;
-          detect.textContent = refreshingCycleAccounts.has(account.auth_id) ? '检测中…' : '检测周期';
-          detect.disabled = refreshingCycleAccounts.has(account.auth_id);
-          meta.appendChild(detect);
-          detailRoot.appendChild(meta);
-          const detailQuota = cycleQuotaSummary(account, latestCycleReport || { currency: { usd_to_cny: 1 } });
-          detailRoot.appendChild(detailQuota);
-          if (current) detailRoot.appendChild(cyclePeriod(current, latestCycleReport || { currency: { usd_to_cny: 1 } }, true));
-          detailRoot.appendChild(detailUsageGrid(usage, (latestCycleReport && latestCycleReport.currency && latestCycleReport.currency.usd_to_cny) || 1));
-          if ((cycles.length || 0) > 1) {
-            const history = document.createElement('div');
-            history.className = 'cycle-history-list';
-            for (const cycle of cycles.filter(cycle => cycle !== current)) history.appendChild(cyclePeriod(cycle, latestCycleReport || { currency: { usd_to_cny: 1 } }, false));
-            detailRoot.appendChild(history);
-          }
-          if (account.providers || account.models) {
-            const dimensions = document.createElement('div');
-            dimensions.className = 'detail-meta';
-            dimensions.textContent = '提供方：' + ((account.providers || []).join('、') || '—') + ' · 模型：' + ((account.models || []).join('、') || '—');
-            detailRoot.appendChild(dimensions);
-          }
-          detailCell.appendChild(detailRoot);
-          detail.appendChild(detailCell);
-          body.appendChild(detail);
+        }
+      }
+      function renderAccountDetail() {
+        const list = byId('dashboard-list-view');
+        const view = byId('account-detail-view');
+        if (!activeAccountID) {
+          list.hidden = false;
+          view.hidden = true;
+          return;
+        }
+        list.hidden = true;
+        view.hidden = false;
+        const body = byId('account-detail-body');
+        body.replaceChildren();
+        const account = mergedAccounts(latestReport && latestReport.accounts || []).find(item => item.auth_id === activeAccountID);
+        if (!account) {
+          byId('account-detail-title').textContent = '账号详情';
+          byId('account-detail-subtitle').textContent = activeAccountID;
+          byId('account-detail-status').textContent = '未找到此账号';
+          byId('account-detail-refresh').hidden = true;
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = latestReport ? '此认证文件不存在或已不在当前统计数据中。' : '正在加载账号详情';
+          body.appendChild(empty);
+          return;
+        }
+        const title = account.display_email || account.auth_name || account.auth_id;
+        byId('account-detail-title').textContent = title + (account.display_plan ? ' · ' + account.display_plan : '');
+        byId('account-detail-subtitle').textContent = account.auth_id;
+        byId('account-detail-status').textContent = ({ enabled: '启用', disabled: '禁用', deleted: '已删除' })[account.status || 'enabled'] + (account.status_reason ? ' · ' + account.status_reason : '');
+        const refresh = byId('account-detail-refresh');
+        refresh.hidden = false;
+        refresh.dataset.authId = account.auth_id;
+        refresh.textContent = refreshingCycleAccounts.has(account.auth_id) ? '检测中…' : '检测周期';
+        refresh.disabled = refreshingCycleAccounts.has(account.auth_id);
+        const data = latestCycleReport || { currency: { usd_to_cny: (latestReport && latestReport.currency && latestReport.currency.usd_to_cny) || 1 } };
+        const cycles = account.cycles || [];
+        const current = cycles.find(cycle => cycle.status === 'active') || cycles[0];
+        const usage = current && current.usage ? current.usage : (account.usage || {});
+        body.appendChild(cycleQuotaSummary(account, data));
+        if (current) body.appendChild(cyclePeriod(current, data, true));
+        else {
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = '暂无用量周期';
+          body.appendChild(empty);
+        }
+        body.appendChild(detailUsageGrid(usage, data.currency.usd_to_cny));
+        const historyCycles = cycles.filter(cycle => cycle !== current);
+        if (historyCycles.length) {
+          const history = document.createElement('div');
+          history.className = 'cycle-history-list';
+          for (const cycle of historyCycles) history.appendChild(cyclePeriod(cycle, data, false));
+          body.appendChild(history);
+        }
+        if (account.providers || account.models) {
+          const dimensions = document.createElement('div');
+          dimensions.className = 'detail-meta';
+          dimensions.textContent = '提供方：' + ((account.providers || []).join('、') || '—') + ' · 模型：' + ((account.models || []).join('、') || '—');
+          body.appendChild(dimensions);
         }
       }
       function renderMissing(items) {
@@ -915,10 +962,12 @@
         byId('total-cost').textContent = formatAmount(total.total_usd, total.total_cny, rate);
         byId('cost-sub').textContent = '输入 ' + formatAmount(total.input_usd, total.input_usd * rate, rate) + ' · 输出 ' + formatAmount(total.output_usd, total.output_usd * rate, rate);
         byId('amount-header').textContent = '金额（' + currency + '）';
+        byId('estimate-header').textContent = '预估额度（' + currency + '）';
         byId('trend-title').textContent = '每日成本趋势（' + currency + '）';
         renderAccounts(data.accounts || []);
         renderTrend(data.series || [], rate);
         renderCycles();
+        renderAccountDetail();
       }
       function render(data) {
         latestReport = data;
@@ -948,6 +997,7 @@
           ]);
           latestCycleReport = cycles;
           render(data);
+          renderAccountDetail();
           setStatus('已连接 · ' + new Date(data.generated_at).toLocaleString('zh-CN'), true);
         } catch (error) {
           setStatus('连接失败', false);
@@ -983,29 +1033,45 @@
         if (event.target.closest('button, a, select')) return;
         const row = event.target.closest('.account-row');
         if (!row || !row.dataset.authId) return;
-        if (expandedAccountIDs.has(row.dataset.authId)) expandedAccountIDs.delete(row.dataset.authId);
-        else expandedAccountIDs.add(row.dataset.authId);
-        renderCurrencyViews();
+        navigateToAccount(row.dataset.authId, false);
       });
-      byId('auto-refresh').addEventListener('change', configureAutoRefresh);
-      document.addEventListener('click', async event => {
-        const button = event.target.closest('.cycle-account-refresh');
-        if (!button || !button.dataset.authId || refreshingCycleAccounts.has(button.dataset.authId)) return;
+      byId('accounts').addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const row = event.target.closest('.account-row');
+        if (!row || !row.dataset.authId) return;
+        event.preventDefault();
+        navigateToAccount(row.dataset.authId, false);
+      });
+      byId('account-detail-back').addEventListener('click', () => {
+        if (history.state && history.state.accountDetail) history.back();
+        else navigateToAccount('', true);
+      });
+      byId('account-detail-refresh').addEventListener('click', async event => {
+        const button = event.currentTarget;
         const authID = button.dataset.authId;
+        if (!authID || refreshingCycleAccounts.has(authID)) return;
         refreshingCycleAccounts.add(authID);
-        renderCurrencyViews();
+        renderAccountDetail();
         try {
           await api('/cycles/refresh?auth_id=' + encodeURIComponent(authID), { method: 'POST' });
-          const cycles = await api('/cycles');
-          latestCycleReport = cycles;
-          renderCurrencyViews();
+          latestCycleReport = await api('/cycles');
+          renderAccountDetail();
         } catch (error) {
           showError(error instanceof Error ? error.message : String(error));
         } finally {
           refreshingCycleAccounts.delete(authID);
-          renderCurrencyViews();
+          renderAccountDetail();
         }
       });
+      window.addEventListener('popstate', () => {
+        activeAccountID = accountIDFromLocation();
+        renderAccountDetail();
+      });
+      window.addEventListener('hashchange', () => {
+        activeAccountID = accountIDFromLocation();
+        renderAccountDetail();
+      });
+      byId('auto-refresh').addEventListener('change', configureAutoRefresh);
       byId('sync-prices').addEventListener('click', async () => {
         if (loading) return;
         setLoading(true);
@@ -1035,6 +1101,7 @@
       window.addEventListener('beforeunload', () => {
         if (autoRefreshTimer) window.clearInterval(autoRefreshTimer);
       });
+      if (activeAccountID) renderAccountDetail();
       configureAutoRefresh();
       load();
     })();
