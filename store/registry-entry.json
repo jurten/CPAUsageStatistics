@@ -3,7 +3,7 @@
   "name": "CPA Usage Statistics",
   "description": "Tracks per-auth-file token usage, quota reset cycles, and equivalent USD/CNY API cost with enabled, disabled, and deleted account views.",
   "author": "Oniokey",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "repository": "https://github.com/Oniokey/CPAUsageStatistics",
   "homepage": "https://github.com/Oniokey/CPAUsageStatistics",
   "license": "MIT",
