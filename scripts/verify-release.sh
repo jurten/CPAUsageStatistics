@@ -14,8 +14,10 @@ checksums="${release_dir}/checksums.txt"
 test -s "${checksums}"
 
 while IFS= read -r line; do
-  checksum="${line%% *}"
-  archive="${line##*  }"
+  read -r checksum archive _ <<< "${line}"
+  # GNU coreutils may mark binary filenames with a leading '*', notably in
+  # the MSYS2 Windows environment used by the release job.
+  archive="${archive#\*}"
   archive_path="${release_dir}/${archive}"
   test -s "${archive_path}"
   [[ "${archive}" =~ ^cpa-usage-statistics_${version}_(darwin|linux|windows)_(amd64|arm64)\.zip$ ]]
