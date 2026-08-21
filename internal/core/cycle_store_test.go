@@ -17,16 +17,10 @@ func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
 	}
 	defer store.close()
 	now := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
-	account := quotaAccount{
-		AuthID: "/auth/codex-key-user@example.com-plus.json", AuthIndex: "auth-index-1",
-		Name: "codex-key-user@example.com-plus.json", Provider: "codex",
-	}
+	account := quotaAccount{AuthID: "/auth/codex-key-user@example.com-plus.json", AuthIndex: "auth-index-1", Name: "codex-key-user@example.com-plus.json", Provider: "codex"}
 	store.enqueue(usageEvent{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-2 * time.Hour), InputTokens: 100, TotalTokens: 100})
 	store.enqueue(usageEvent{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-30 * time.Minute), OutputTokens: 50, TotalTokens: 50})
-	initial := quotaSnapshot{
-		ObservedAt: now,
-		Windows:    []quotaWindowSnapshot{{ID: "codex.primary", ResetAt: now.Add(4 * time.Hour), WindowSeconds: 5 * 60 * 60}},
-	}
+	initial := quotaSnapshot{ObservedAt: now, Windows: []quotaWindowSnapshot{{ID: "codex.primary", ResetAt: now.Add(4 * time.Hour), WindowSeconds: 5 * 60 * 60}}}
 	if err = store.recordQuotaObservation(context.Background(), account, initial, time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +38,7 @@ func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
 		t.Fatalf("baseline cycle = %+v", cycles[1])
 	}
 	earlyAt := now.Add(10 * time.Minute)
-	early := quotaSnapshot{
-		ObservedAt: earlyAt,
-		Windows:    []quotaWindowSnapshot{{ID: "codex.primary", ResetAt: earlyAt.Add(5 * time.Hour), WindowSeconds: 5 * 60 * 60}},
-	}
+	early := quotaSnapshot{ObservedAt: earlyAt, Windows: []quotaWindowSnapshot{{ID: "codex.primary", ResetAt: earlyAt.Add(5 * time.Hour), WindowSeconds: 5 * 60 * 60}}}
 	if err = store.recordQuotaObservation(context.Background(), account, early, time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +52,7 @@ func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
 	if cycles[1].EndedBy != cycleResetEarly || !cycles[1].EndedAt.Equal(earlyAt) {
 		t.Fatalf("closed cycle = %+v", cycles[1])
 	}
-
-	prices := testPriceManager(map[string]modelPrice{
-		"openai/gpt-5.6": {Input: 5, Output: 30, AccountingMode: accountingInputIncludesCache, Source: "manual"},
-	})
+	prices := testPriceManager(map[string]modelPrice{"openai/gpt-5.6": {Input: 5, Output: 30, AccountingMode: accountingInputIncludesCache, Source: "manual"}})
 	report, err := buildCycleReport(context.Background(), url.Values{}, cfg, store, prices, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -101,12 +89,8 @@ func TestUsageStoreCreatesBaselineAndResetCycles(t *testing.T) {
 func TestApplyQuotaStatusEstimatesCurrentCycleTotal(t *testing.T) {
 	used := 25.0
 	now := time.Now().UTC()
-	account := &accountCycleStats{AuthID: "account-1", Cycles: []cycleStats{{
-		Status: "active", Usage: usageTotals{TotalUSD: 8},
-	}}}
-	applyQuotaStatus(account, quotaMonitorStatus{Accounts: []quotaAccountStatus{{
-		AuthID: "account-1", UsedPercent: &used, SourceWindow: "codex.primary", LastSuccessAt: &now,
-	}}}, 7.2)
+	account := &accountCycleStats{AuthID: "account-1", Cycles: []cycleStats{{Status: "active", Usage: usageTotals{TotalUSD: 8}}}}
+	applyQuotaStatus(account, quotaMonitorStatus{Accounts: []quotaAccountStatus{{AuthID: "account-1", UsedPercent: &used, SourceWindow: "codex.primary", LastSuccessAt: &now}}}, 7.2)
 	if account.EstimatedQuotaUSD == nil || *account.EstimatedQuotaUSD != 32 {
 		t.Fatalf("estimated USD = %v", account.EstimatedQuotaUSD)
 	}

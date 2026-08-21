@@ -12,8 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
 	bolt "go.etcd.io/bbolt"
 )
+
+type UsageEvent = domain.UsageEvent
 
 var (
 	usageEventsBucket = []byte("usage_events_v1")
@@ -21,32 +24,7 @@ var (
 	quotaStatesBucket = []byte("quota_states_v1")
 )
 
-type usageEvent struct {
-	Provider            string        `json:"provider,omitempty"`
-	ExecutorType        string        `json:"executor_type,omitempty"`
-	Model               string        `json:"model,omitempty"`
-	Alias               string        `json:"alias,omitempty"`
-	AuthID              string        `json:"auth_id,omitempty"`
-	AuthIndex           string        `json:"auth_index,omitempty"`
-	AuthType            string        `json:"auth_type,omitempty"`
-	Source              string        `json:"source,omitempty"`
-	ReasoningEffort     string        `json:"reasoning_effort,omitempty"`
-	ServiceTier         string        `json:"service_tier,omitempty"`
-	Generate            bool          `json:"generate"`
-	RequestedAt         time.Time     `json:"requested_at"`
-	Latency             time.Duration `json:"latency_ns,omitempty"`
-	TTFT                time.Duration `json:"ttft_ns,omitempty"`
-	Failed              bool          `json:"failed,omitempty"`
-	FailureStatusCode   int           `json:"failure_status_code,omitempty"`
-	InputTokens         int64         `json:"input_tokens,omitempty"`
-	OutputTokens        int64         `json:"output_tokens,omitempty"`
-	ReasoningTokens     int64         `json:"reasoning_tokens,omitempty"`
-	CachedTokens        int64         `json:"cached_tokens,omitempty"`
-	CacheReadTokens     int64         `json:"cache_read_tokens,omitempty"`
-	CacheCreationTokens int64         `json:"cache_creation_tokens,omitempty"`
-	TotalTokens         int64         `json:"total_tokens,omitempty"`
-}
-
+type usageEvent = domain.UsageEvent
 type usageStore struct {
 	path          string
 	db            *bolt.DB
@@ -126,16 +104,7 @@ func eventFromUsage(record usageRecord) usageEvent {
 		detail.TotalTokens = saturatingAddInt64(detail.InputTokens, detail.OutputTokens)
 	}
 	return usageEvent{
-		Provider:            cleanDimension(record.Provider),
-		ExecutorType:        cleanDimension(record.ExecutorType),
-		Model:               cleanDimension(record.Model),
-		Alias:               cleanDimension(record.Alias),
-		AuthID:              cleanDimension(record.AuthID),
-		AuthIndex:           cleanDimension(record.AuthIndex),
-		AuthType:            cleanDimension(record.AuthType),
-		Source:              cleanDimension(record.Source),
-		ReasoningEffort:     cleanDimension(record.ReasoningEffort),
-		ServiceTier:         cleanDimension(record.ServiceTier),
+		Provider: cleanDimension(record.Provider), ExecutorType: cleanDimension(record.ExecutorType), Model: cleanDimension(record.Model), Alias: cleanDimension(record.Alias), AuthID: cleanDimension(record.AuthID), AuthIndex: cleanDimension(record.AuthIndex), AuthType: cleanDimension(record.AuthType), Source: cleanDimension(record.Source), ReasoningEffort: cleanDimension(record.ReasoningEffort), ServiceTier: cleanDimension(record.ServiceTier),
 		Generate:            record.Generate,
 		RequestedAt:         requestedAt,
 		Latency:             maxDuration(record.Latency),

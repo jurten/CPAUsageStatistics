@@ -8,7 +8,7 @@ out_dir="${1:-dist/release}"
 version="${PLUGIN_VERSION:-}"
 
 if [[ -z "${version}" ]]; then
-  version="$(awk -F'"' '/pluginVersion/{print $2; exit}' internal/core/types.go)"
+  version="$(awk -F'"' '/PluginVersion/{print $2; exit}' internal/core/contract/types.go)"
 fi
 if [[ -z "${version}" ]]; then
   echo "Cannot determine plugin version" >&2

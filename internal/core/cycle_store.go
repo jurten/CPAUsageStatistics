@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -20,51 +21,17 @@ const (
 	cycleResetEarly      = "early_reset_observed"
 )
 
-type quotaAccount struct {
-	AuthID    string `json:"auth_id"`
-	AuthIndex string `json:"auth_index,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Provider  string `json:"provider,omitempty"`
-}
-
-type quotaWindowSnapshot struct {
-	ID            string    `json:"id"`
-	UsedPercent   *float64  `json:"used_percent,omitempty"`
-	ResetAt       time.Time `json:"reset_at"`
-	WindowSeconds int64     `json:"window_seconds,omitempty"`
-}
-
-type quotaSnapshot struct {
-	ObservedAt time.Time             `json:"observed_at"`
-	Windows    []quotaWindowSnapshot `json:"windows"`
-}
+type quotaAccount = domain.QuotaAccount
+type quotaWindowSnapshot = domain.QuotaWindowSnapshot
+type quotaSnapshot = domain.QuotaSnapshot
 
 type persistedQuotaState struct {
 	Account  quotaAccount  `json:"account"`
 	Snapshot quotaSnapshot `json:"snapshot"`
 }
 
-type quotaResetBoundary struct {
-	At       time.Time
-	Source   string
-	Windows  []string
-	Detected time.Time
-}
-
-type usageCycleRecord struct {
-	ID              string    `json:"id"`
-	AuthID          string    `json:"auth_id"`
-	AuthIndex       string    `json:"auth_index,omitempty"`
-	AuthName        string    `json:"auth_name,omitempty"`
-	Provider        string    `json:"provider,omitempty"`
-	StartedAt       time.Time `json:"started_at"`
-	EndedAt         time.Time `json:"ended_at,omitempty"`
-	StartedBy       string    `json:"started_by"`
-	EndedBy         string    `json:"ended_by,omitempty"`
-	ResetDetectedAt time.Time `json:"reset_detected_at,omitempty"`
-	TriggerWindows  []string  `json:"trigger_windows,omitempty"`
-	Partial         bool      `json:"partial,omitempty"`
-}
+type quotaResetBoundary = domain.QuotaResetBoundary
+type usageCycleRecord = domain.UsageCycle
 
 func (s *usageStore) recordQuotaObservation(ctx context.Context, account quotaAccount, snapshot quotaSnapshot, pollInterval time.Duration) error {
 	if s == nil {

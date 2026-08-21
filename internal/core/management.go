@@ -2,15 +2,15 @@ package core
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/onevent/cpa-usage-statistics/internal/core/web"
 )
 
-//go:embed web/dashboard.html
-var dashboardHTML []byte
+var dashboardHTML = web.Dashboard()
 
 func (r *pluginRuntime) registerManagement(request managementRegistrationRequest) managementRegistrationResponse {
 	id := pluginIDFromResourceBase(request.ResourceBasePath)
@@ -45,7 +45,7 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 				"X-Content-Type-Options":  {"nosniff"},
 				"Referrer-Policy":         {"no-referrer"},
 			},
-			Body: append([]byte(nil), dashboardHTML...),
+			Body: web.Dashboard(),
 		}
 	case strings.HasSuffix(path, "/summary") && strings.EqualFold(request.Method, http.MethodGet):
 		cfg, store, prices, _ := r.snapshot()

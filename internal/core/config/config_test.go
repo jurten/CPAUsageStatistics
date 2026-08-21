@@ -1,4 +1,4 @@
-package core
+package config
 
 import (
 	"strings"
@@ -6,17 +6,17 @@ import (
 )
 
 func TestQuotaPollIntervalAllowsOneDay(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := Default()
 	cfg.QuotaPollIntervalSec = 24 * 60 * 60
-	if err := cfg.normalize(); err != nil {
+	if err := cfg.Normalize(); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestQuotaPollIntervalRejectsMoreThanOneDay(t *testing.T) {
-	cfg := defaultConfig()
+	cfg := Default()
 	cfg.QuotaPollIntervalSec = 24*60*60 + 1
-	err := cfg.normalize()
+	err := cfg.Normalize()
 	if err == nil || !strings.Contains(err.Error(), "86400") {
 		t.Fatalf("normalize error = %v", err)
 	}

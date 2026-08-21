@@ -1,4 +1,4 @@
-package core
+package config
 
 import (
 	"errors"
@@ -6,9 +6,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,33 +20,24 @@ const (
 	defaultPriceURL       = "https://models.dev/api.json"
 )
 
-type pluginConfig struct {
-	Enabled              bool              `yaml:"enabled"`
-	Priority             int               `yaml:"priority"`
-	DataFile             string            `yaml:"data_file"`
-	RetentionDays        int               `yaml:"retention_days"`
-	QueueSize            int               `yaml:"queue_size"`
-	FlushIntervalSeconds int               `yaml:"flush_interval_seconds"`
-	IncludeNonGeneration bool              `yaml:"include_non_generation"`
-	CycleTrackingEnabled bool              `yaml:"cycle_tracking_enabled"`
-	QuotaPollIntervalSec int               `yaml:"quota_poll_interval_seconds"`
-	USDToCNY             float64           `yaml:"usd_to_cny"`
-	Timezone             string            `yaml:"timezone"`
-	Pricing              pricingConfig     `yaml:"pricing"`
-	ProviderAliases      map[string]string `yaml:"provider_aliases"`
+type Config struct {
+	Enabled              bool                 `yaml:"enabled"`
+	Priority             int                  `yaml:"priority"`
+	DataFile             string               `yaml:"data_file"`
+	RetentionDays        int                  `yaml:"retention_days"`
+	QueueSize            int                  `yaml:"queue_size"`
+	FlushIntervalSeconds int                  `yaml:"flush_interval_seconds"`
+	IncludeNonGeneration bool                 `yaml:"include_non_generation"`
+	CycleTrackingEnabled bool                 `yaml:"cycle_tracking_enabled"`
+	QuotaPollIntervalSec int                  `yaml:"quota_poll_interval_seconds"`
+	USDToCNY             float64              `yaml:"usd_to_cny"`
+	Timezone             string               `yaml:"timezone"`
+	Pricing              domain.PricingConfig `yaml:"pricing"`
+	ProviderAliases      map[string]string    `yaml:"provider_aliases"`
 }
 
-type pricingConfig struct {
-	AutoSync              bool                  `yaml:"auto_sync"`
-	SourceURL             string                `yaml:"source_url"`
-	CacheFile             string                `yaml:"cache_file"`
-	SyncIntervalHours     int                   `yaml:"sync_interval_hours"`
-	RequestTimeoutSeconds int                   `yaml:"request_timeout_seconds"`
-	Manual                map[string]modelPrice `yaml:"manual"`
-}
-
-func defaultConfig() pluginConfig {
-	return pluginConfig{
+func Default() Config {
+	return Config{
 		Enabled:              true,
 		DataFile:             defaultDataFile,
 		RetentionDays:        400,
@@ -54,32 +47,32 @@ func defaultConfig() pluginConfig {
 		QuotaPollIntervalSec: 60,
 		USDToCNY:             7.20,
 		Timezone:             "Asia/Shanghai",
-		Pricing: pricingConfig{
+		Pricing: domain.PricingConfig{
 			AutoSync:              true,
 			SourceURL:             defaultPriceURL,
 			CacheFile:             defaultPriceCacheFile,
 			SyncIntervalHours:     24,
 			RequestTimeoutSeconds: 15,
-			Manual:                make(map[string]modelPrice),
+			Manual:                make(map[string]domain.ModelPrice),
 		},
 		ProviderAliases: defaultProviderAliases(),
 	}
 }
 
-func parseConfig(raw []byte) (pluginConfig, error) {
-	cfg := defaultConfig()
+func Parse(raw []byte) (Config, error) {
+	cfg := Default()
 	if len(raw) > 0 {
 		if err := yaml.Unmarshal(raw, &cfg); err != nil {
-			return pluginConfig{}, fmt.Errorf("解析插件配置失败: %w", err)
+			return Config{}, fmt.Errorf("解析插件配置失败: %w", err)
 		}
 	}
-	if err := cfg.normalize(); err != nil {
-		return pluginConfig{}, err
+	if err := cfg.Normalize(); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }
 
-func (c *pluginConfig) normalize() error {
+func (c *Config) Normalize() error {
 	if c == nil {
 		return errors.New("插件配置为空")
 	}
@@ -136,15 +129,15 @@ func (c *pluginConfig) normalize() error {
 		return errors.New("pricing.request_timeout_seconds 必须在 1 到 60 之间")
 	}
 	if c.Pricing.Manual == nil {
-		c.Pricing.Manual = make(map[string]modelPrice)
+		c.Pricing.Manual = make(map[string]domain.ModelPrice)
 	}
-	manual := make(map[string]modelPrice, len(c.Pricing.Manual))
+	manual := make(map[string]domain.ModelPrice, len(c.Pricing.Manual))
 	for rawKey, rawPrice := range c.Pricing.Manual {
-		key := normalizeCatalogKey(rawKey)
+		key := strings.Trim(strings.ToLower(strings.TrimSpace(rawKey)), "/")
 		if key == "" {
 			return errors.New("pricing.manual 包含空模型名")
 		}
-		price, err := normalizeModelPrice(rawPrice)
+		price, err := normalizeManualPrice(rawPrice)
 		if err != nil {
 			return fmt.Errorf("pricing.manual.%s: %w", rawKey, err)
 		}
@@ -154,14 +147,62 @@ func (c *pluginConfig) normalize() error {
 	c.Pricing.Manual = manual
 	aliases := defaultProviderAliases()
 	for source, target := range c.ProviderAliases {
-		source = normalizeDimension(source)
-		target = normalizeDimension(target)
+		source = strings.ToLower(strings.TrimSpace(source))
+		target = strings.ToLower(strings.TrimSpace(target))
 		if source != "" && target != "" {
 			aliases[source] = target
 		}
 	}
 	c.ProviderAliases = aliases
 	return nil
+}
+
+func normalizeManualPrice(price domain.ModelPrice) (domain.ModelPrice, error) {
+	validate := func(input, output, cacheRead, cacheCreation float64) error {
+		for name, value := range map[string]float64{"input": input, "output": output, "cache_read": cacheRead, "cache_creation": cacheCreation} {
+			if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) || value > 1_000_000 {
+				return fmt.Errorf("%s 必须是 0 到 1000000 之间的有限数值", name)
+			}
+		}
+		return nil
+	}
+	if err := validate(price.Input, price.Output, price.CacheRead, price.CacheCreation); err != nil {
+		return domain.ModelPrice{}, err
+	}
+	if price.AccountingMode != "" && price.AccountingMode != "input_includes_cache" && price.AccountingMode != "input_excludes_cache" {
+		return domain.ModelPrice{}, errors.New("accounting_mode 仅支持 input_includes_cache 或 input_excludes_cache")
+	}
+	for index, tier := range price.ContextTiers {
+		if tier.Threshold <= 0 {
+			return domain.ModelPrice{}, fmt.Errorf("context_tiers[%d].threshold 必须大于 0", index)
+		}
+		if err := validate(tier.Input, tier.Output, tier.CacheRead, tier.CacheCreation); err != nil {
+			return domain.ModelPrice{}, fmt.Errorf("context_tiers[%d]: %w", index, err)
+		}
+	}
+	sort.Slice(price.ContextTiers, func(i, j int) bool { return price.ContextTiers[i].Threshold < price.ContextTiers[j].Threshold })
+	normalizedTiers := make(map[string]domain.ServiceTierPrice, len(price.ServiceTiers))
+	for rawName, tier := range price.ServiceTiers {
+		name := strings.ToLower(strings.TrimSpace(rawName))
+		if name == "" {
+			return domain.ModelPrice{}, errors.New("service_tiers 包含空名称")
+		}
+		if err := validate(tier.Input, tier.Output, tier.CacheRead, tier.CacheCreation); err != nil {
+			return domain.ModelPrice{}, fmt.Errorf("service_tiers.%s: %w", rawName, err)
+		}
+		for index, contextTier := range tier.ContextTiers {
+			if contextTier.Threshold <= 0 {
+				return domain.ModelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d].threshold 必须大于 0", rawName, index)
+			}
+			if err := validate(contextTier.Input, contextTier.Output, contextTier.CacheRead, contextTier.CacheCreation); err != nil {
+				return domain.ModelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d]: %w", rawName, index, err)
+			}
+		}
+		sort.Slice(tier.ContextTiers, func(i, j int) bool { return tier.ContextTiers[i].Threshold < tier.ContextTiers[j].Threshold })
+		normalizedTiers[name] = tier
+	}
+	price.ServiceTiers = normalizedTiers
+	return price, nil
 }
 
 func expandPath(value, fallback string) string {

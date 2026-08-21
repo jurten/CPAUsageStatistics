@@ -19,10 +19,7 @@ func TestUsageStorePersistsAndFiltersEvents(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var events []usageEvent
-	err = store.query(ctx, now.Add(-time.Hour), now.Add(time.Hour), func(event usageEvent) error {
-		events = append(events, event)
-		return nil
-	})
+	err = store.query(ctx, now.Add(-time.Hour), now.Add(time.Hour), func(event usageEvent) error { events = append(events, event); return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,17 +27,13 @@ func TestUsageStorePersistsAndFiltersEvents(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 	store.close()
-
 	reopened, err := openUsageStore(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reopened.close()
 	events = nil
-	if err = reopened.query(ctx, time.Time{}, now.Add(time.Hour), func(event usageEvent) error {
-		events = append(events, event)
-		return nil
-	}); err != nil {
+	if err = reopened.query(ctx, time.Time{}, now.Add(time.Hour), func(event usageEvent) error { events = append(events, event); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if len(events) != 2 {
@@ -49,11 +42,7 @@ func TestUsageStorePersistsAndFiltersEvents(t *testing.T) {
 }
 
 func TestEventFromUsageDoesNotPersistSensitiveFields(t *testing.T) {
-	record := usageRecord{
-		APIKey: "secret-client-key", AuthID: "codex-user.json", RequestedAt: time.Now(),
-		Failure: usageFailure{StatusCode: 401, Body: "upstream body with token"},
-		Detail:  usageDetail{InputTokens: 10, OutputTokens: 5},
-	}
+	record := usageRecord{APIKey: "secret-client-key", AuthID: "codex-user.json", RequestedAt: time.Now(), Failure: usageFailure{StatusCode: 401, Body: "upstream body with token"}, Detail: usageDetail{InputTokens: 10, OutputTokens: 5}}
 	event := eventFromUsage(record)
 	if event.AuthID != "codex-user.json" || event.FailureStatusCode != 401 {
 		t.Fatalf("event = %+v", event)

@@ -1,4 +1,4 @@
-package core
+package pricing
 
 import (
 	"bytes"
@@ -17,8 +17,44 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
+
+	"github.com/onevent/cpa-usage-statistics/internal/core/domain"
+	"github.com/onevent/cpa-usage-statistics/internal/core/normalize"
 )
+
+type Config struct {
+	Pricing         domain.PricingConfig
+	ProviderAliases map[string]string
+}
+type pluginConfig = Config
+type UsageEvent = domain.UsageEvent
+type usageEvent = domain.UsageEvent
+
+const (
+	pluginID      = "cpa-usage-statistics"
+	pluginVersion = "0.5.3"
+)
+
+func saturatingAddInt64(left, right int64) int64 {
+	if right > 0 && left > int64(^uint64(0)>>1)-right {
+		return int64(^uint64(0) >> 1)
+	}
+	return left + right
+}
+
+type priceManager = PriceManager
+type pricingStatus = PricingStatus
+type priceMatch = PriceMatch
+type costEstimate = CostEstimate
+
+func newPriceManager(cfg pluginConfig) (*priceManager, error) { return New(cfg) }
+func estimateCost(event usageEvent, manager *priceManager) costEstimate {
+	return EstimateCost(event, manager)
+}
+
+func defaultProviderAliases() map[string]string {
+	return map[string]string{"codex": "openai", "openai": "openai", "claude": "anthropic", "anthropic": "anthropic", "gemini": "google", "google": "google", "xai": "xai", "grok": "xai", "deepseek": "deepseek"}
+}
 
 const (
 	accountingInputIncludesCache = "input_includes_cache"
@@ -26,54 +62,13 @@ const (
 	maxPriceCatalogBytes         = 16 << 20
 )
 
-type tokenRates struct {
-	Input         float64 `yaml:"input" json:"input"`
-	Output        float64 `yaml:"output" json:"output"`
-	CacheRead     float64 `yaml:"cache_read" json:"cache_read"`
-	CacheCreation float64 `yaml:"cache_creation" json:"cache_creation"`
-}
+type tokenRates = domain.TokenRates
+type contextPriceTier = domain.ContextPriceTier
+type serviceTierPrice = domain.ServiceTierPrice
+type modelPrice = domain.ModelPrice
+type pricingConfig = domain.PricingConfig
 
-type contextPriceTier struct {
-	Threshold     int64   `yaml:"threshold" json:"threshold"`
-	Input         float64 `yaml:"input" json:"input"`
-	Output        float64 `yaml:"output" json:"output"`
-	CacheRead     float64 `yaml:"cache_read" json:"cache_read"`
-	CacheCreation float64 `yaml:"cache_creation" json:"cache_creation"`
-}
-
-type serviceTierPrice struct {
-	Input         float64            `yaml:"input" json:"input"`
-	Output        float64            `yaml:"output" json:"output"`
-	CacheRead     float64            `yaml:"cache_read" json:"cache_read"`
-	CacheCreation float64            `yaml:"cache_creation" json:"cache_creation"`
-	ContextTiers  []contextPriceTier `yaml:"context_tiers" json:"context_tiers,omitempty"`
-}
-
-type modelPrice struct {
-	Input          float64                     `yaml:"input" json:"input"`
-	Output         float64                     `yaml:"output" json:"output"`
-	CacheRead      float64                     `yaml:"cache_read" json:"cache_read"`
-	CacheCreation  float64                     `yaml:"cache_creation" json:"cache_creation"`
-	AccountingMode string                      `yaml:"accounting_mode" json:"accounting_mode,omitempty"`
-	ContextTiers   []contextPriceTier          `yaml:"context_tiers" json:"context_tiers,omitempty"`
-	ServiceTiers   map[string]serviceTierPrice `yaml:"service_tiers" json:"service_tiers,omitempty"`
-	Source         string                      `yaml:"-" json:"source,omitempty"`
-	UpdatedAt      time.Time                   `yaml:"-" json:"updated_at,omitempty"`
-}
-
-func (p modelPrice) rates() tokenRates {
-	return tokenRates{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheCreation: p.CacheCreation}
-}
-
-func (p contextPriceTier) rates() tokenRates {
-	return tokenRates{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheCreation: p.CacheCreation}
-}
-
-func (p serviceTierPrice) rates() tokenRates {
-	return tokenRates{Input: p.Input, Output: p.Output, CacheRead: p.CacheRead, CacheCreation: p.CacheCreation}
-}
-
-type priceManager struct {
+type PriceManager struct {
 	config      pricingConfig
 	aliases     map[string]string
 	mu          sync.RWMutex
@@ -88,7 +83,7 @@ type priceManager struct {
 	closeOnce   sync.Once
 }
 
-type pricingStatus struct {
+type PricingStatus struct {
 	AutoSync       bool      `json:"auto_sync"`
 	SourceURL      string    `json:"source_url"`
 	CacheFile      string    `json:"cache_file"`
@@ -99,13 +94,13 @@ type pricingStatus struct {
 	LastError      string    `json:"last_error,omitempty"`
 }
 
-type priceMatch struct {
+type PriceMatch struct {
 	Price modelPrice
 	Key   string
 	Model string
 }
 
-type costEstimate struct {
+type CostEstimate struct {
 	Priced                bool    `json:"priced"`
 	PriceKey              string  `json:"price_key,omitempty"`
 	PriceSource           string  `json:"price_source,omitempty"`
@@ -121,8 +116,8 @@ type costEstimate struct {
 	TotalUSD              float64 `json:"total_usd"`
 }
 
-func newPriceManager(cfg pluginConfig) (*priceManager, error) {
-	manager := &priceManager{
+func New(cfg Config) (*PriceManager, error) {
+	manager := &PriceManager{
 		config:  cfg.Pricing,
 		aliases: cloneStringMap(cfg.ProviderAliases),
 		catalog: make(map[string]modelPrice),
@@ -147,7 +142,7 @@ func newPriceManager(cfg pluginConfig) (*priceManager, error) {
 	return manager, nil
 }
 
-func (m *priceManager) loop() {
+func (m *PriceManager) loop() {
 	defer close(m.done)
 	if !m.config.AutoSync {
 		<-m.stop
@@ -156,7 +151,7 @@ func (m *priceManager) loop() {
 	interval := time.Duration(m.config.SyncIntervalHours) * time.Hour
 	if m.lastSyncAt.IsZero() || time.Since(m.lastSyncAt) >= interval {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(m.config.RequestTimeoutSeconds)*time.Second)
-		_ = m.sync(ctx)
+		_ = m.Sync(ctx)
 		cancel()
 	}
 	ticker := time.NewTicker(interval)
@@ -165,7 +160,7 @@ func (m *priceManager) loop() {
 		select {
 		case <-ticker.C:
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(m.config.RequestTimeoutSeconds)*time.Second)
-			_ = m.sync(ctx)
+			_ = m.Sync(ctx)
 			cancel()
 		case <-m.stop:
 			return
@@ -173,7 +168,7 @@ func (m *priceManager) loop() {
 	}
 }
 
-func (m *priceManager) sync(ctx context.Context) error {
+func (m *PriceManager) Sync(ctx context.Context) error {
 	if m == nil {
 		return errors.New("价格管理器未初始化")
 	}
@@ -206,7 +201,7 @@ func (m *priceManager) sync(ctx context.Context) error {
 	return nil
 }
 
-func (m *priceManager) setSyncError(err error) {
+func (m *PriceManager) setSyncError(err error) {
 	m.mu.Lock()
 	if err != nil {
 		m.lastError = err.Error()
@@ -216,13 +211,13 @@ func (m *priceManager) setSyncError(err error) {
 	m.mu.Unlock()
 }
 
-func (m *priceManager) status() pricingStatus {
+func (m *PriceManager) Status() PricingStatus {
 	if m == nil {
-		return pricingStatus{}
+		return PricingStatus{}
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return pricingStatus{
+	return PricingStatus{
 		AutoSync:       m.config.AutoSync,
 		SourceURL:      m.config.SourceURL,
 		CacheFile:      m.config.CacheFile,
@@ -234,7 +229,7 @@ func (m *priceManager) status() pricingStatus {
 	}
 }
 
-func (m *priceManager) close() {
+func (m *PriceManager) Close() {
 	if m == nil {
 		return
 	}
@@ -244,9 +239,9 @@ func (m *priceManager) close() {
 	})
 }
 
-func (m *priceManager) resolve(event usageEvent) (priceMatch, bool) {
+func (m *PriceManager) Resolve(event usageEvent) (PriceMatch, bool) {
 	if m == nil {
-		return priceMatch{}, false
+		return PriceMatch{}, false
 	}
 	provider := normalizeDimension(event.Provider)
 	if alias, ok := m.aliases[provider]; ok && alias != "" {
@@ -258,7 +253,7 @@ func (m *priceManager) resolve(event usageEvent) (priceMatch, bool) {
 		for _, key := range []string{provider + "/" + model, model} {
 			key = strings.TrimPrefix(key, "/")
 			if price, ok := manual[key]; ok {
-				return priceMatch{Price: price, Key: key, Model: model}, true
+				return PriceMatch{Price: price, Key: key, Model: model}, true
 			}
 		}
 	}
@@ -269,7 +264,7 @@ func (m *priceManager) resolve(event usageEvent) (priceMatch, bool) {
 			for _, pattern := range patterns {
 				matched, err := path.Match(pattern, candidate)
 				if err == nil && matched {
-					return priceMatch{Price: manual[pattern], Key: pattern, Model: model}, true
+					return PriceMatch{Price: manual[pattern], Key: pattern, Model: model}, true
 				}
 			}
 		}
@@ -286,17 +281,19 @@ func (m *priceManager) resolve(event usageEvent) (priceMatch, bool) {
 		}
 		for _, key := range candidates {
 			if price, ok := m.catalog[key]; ok {
-				return priceMatch{Price: price, Key: key, Model: model}, true
+				return PriceMatch{Price: price, Key: key, Model: model}, true
 			}
 		}
 	}
-	return priceMatch{}, false
+	return PriceMatch{}, false
 }
 
-func estimateCost(event usageEvent, manager *priceManager) costEstimate {
-	match, ok := manager.resolve(event)
+func (m *PriceManager) resolve(event usageEvent) (PriceMatch, bool) { return m.Resolve(event) }
+
+func EstimateCost(event usageEvent, manager *PriceManager) CostEstimate {
+	match, ok := manager.Resolve(event)
 	if !ok {
-		return costEstimate{}
+		return CostEstimate{}
 	}
 	price := match.Price
 	mode := price.AccountingMode
@@ -321,23 +318,23 @@ func estimateCost(event usageEvent, manager *priceManager) costEstimate {
 	} else {
 		contextTokens = saturatingAddInt64(event.InputTokens, saturatingAddInt64(cacheRead, cacheCreation))
 	}
-	rates := price.rates()
+	rates := price.Rates()
 	tiers := price.ContextTiers
 	selectedServiceTier := ""
 	serviceTier := normalizeDimension(event.ServiceTier)
 	if schedule, exists := price.ServiceTiers[serviceTier]; exists {
-		rates = schedule.rates()
+		rates = schedule.Rates()
 		tiers = schedule.ContextTiers
 		selectedServiceTier = serviceTier
 	}
 	var selectedThreshold int64
 	for _, tier := range tiers {
 		if contextTokens > tier.Threshold && tier.Threshold >= selectedThreshold {
-			rates = tier.rates()
+			rates = tier.Rates()
 			selectedThreshold = tier.Threshold
 		}
 	}
-	estimate := costEstimate{
+	estimate := CostEstimate{
 		Priced:                true,
 		PriceKey:              match.Key,
 		PriceSource:           price.Source,
@@ -429,7 +426,7 @@ func literalPatternLength(pattern string) int {
 }
 
 func normalizeModelPrice(price modelPrice) (modelPrice, error) {
-	if err := validateRates(price.rates()); err != nil {
+	if err := validateRates(price.Rates()); err != nil {
 		return modelPrice{}, err
 	}
 	price.AccountingMode = strings.TrimSpace(price.AccountingMode)
@@ -440,7 +437,7 @@ func normalizeModelPrice(price modelPrice) (modelPrice, error) {
 		if tier.Threshold <= 0 {
 			return modelPrice{}, fmt.Errorf("context_tiers[%d].threshold 必须大于 0", index)
 		}
-		if err := validateRates(tier.rates()); err != nil {
+		if err := validateRates(tier.Rates()); err != nil {
 			return modelPrice{}, fmt.Errorf("context_tiers[%d]: %w", index, err)
 		}
 	}
@@ -451,14 +448,14 @@ func normalizeModelPrice(price modelPrice) (modelPrice, error) {
 		if name == "" {
 			return modelPrice{}, errors.New("service_tiers 包含空名称")
 		}
-		if err := validateRates(tier.rates()); err != nil {
+		if err := validateRates(tier.Rates()); err != nil {
 			return modelPrice{}, fmt.Errorf("service_tiers.%s: %w", rawName, err)
 		}
 		for index, contextTier := range tier.ContextTiers {
 			if contextTier.Threshold <= 0 {
 				return modelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d].threshold 必须大于 0", rawName, index)
 			}
-			if err := validateRates(contextTier.rates()); err != nil {
+			if err := validateRates(contextTier.Rates()); err != nil {
 				return modelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d]: %w", rawName, index, err)
 			}
 		}
@@ -668,24 +665,15 @@ func writeFileAtomic(filePath string, data []byte, mode os.FileMode) error {
 }
 
 func normalizeCatalogKey(value string) string {
-	return strings.Trim(strings.ToLower(strings.TrimSpace(value)), "/")
+	return normalize.CatalogKey(value)
 }
 
 func normalizeDimension(value string) string {
-	return strings.ToLower(strings.TrimSpace(value))
+	return normalize.Dimension(value)
 }
 
 func cleanDimension(value string) string {
-	value = strings.TrimSpace(value)
-	if !utf8.ValidString(value) {
-		value = strings.ToValidUTF8(value, "�")
-	}
-	const maxRunes = 512
-	if utf8.RuneCountInString(value) <= maxRunes {
-		return value
-	}
-	runes := []rune(value)
-	return string(runes[:maxRunes])
+	return normalize.Text(value)
 }
 
 func cloneStringMap(input map[string]string) map[string]string {
