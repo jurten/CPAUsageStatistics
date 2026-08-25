@@ -120,6 +120,10 @@
     .account-cycle-state { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
     .account-cycle-range { margin-top: 3px; color: var(--muted); font-size: 11px; }
     .account-quota-cell { min-width: 90px; font-variant-numeric: tabular-nums; }
+    .account-quota-line { display: grid; gap: 2px; justify-items: center; line-height: 1.2; }
+    .account-quota-line + .account-quota-line { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
+    .account-quota-label { color: var(--muted); font-size: 10px; }
+    .account-quota-detail { color: var(--text); font-size: 11px; }
     .account-tabs { display: flex; gap: 6px; padding: 12px 14px 0; border-bottom: 1px solid var(--line); }
     .account-tab { height: 32px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 7px 7px 0 0; color: var(--muted); background: transparent; font-size: 12px; }
     .account-tab:hover { background: var(--panel-alt); }
@@ -290,7 +294,7 @@
       </div>
       <div class="table-wrap">
         <table class="accounts-table">
-          <thead><tr><th>邮箱 / 套餐</th><th>当前周期</th><th>请求</th><th>Token 用量</th><th id="amount-header">金额（USD）</th><th>额度使用</th><th id="estimate-header">预估额度（USD）</th></tr></thead>
+          <thead><tr><th>邮箱 / 套餐</th><th>当前周期</th><th>请求</th><th>Token 用量</th><th id="amount-header">窗口等效金额（USD）</th><th>额度使用（5 小时 / 周）</th><th id="estimate-header">预估额度（USD）</th></tr></thead>
           <tbody id="accounts"><tr><td colspan="7" class="empty">正在连接并加载账号用量</td></tr></tbody>
         </table>
       </div>
@@ -532,6 +536,38 @@
       function formatAmount(usdAmount, cnyAmount, rate) {
         return selectedCurrency() === 'CNY' ? cny.format(cnyAmount ?? usdAmount * rate) : usd.format(usdAmount);
       }
+      function quotaWindows(account) {
+        return (account.quota_windows || []).slice().sort((left, right) => {
+          const order = value => value.label === '5 小时' ? 0 : (value.label === '周' ? 1 : 2);
+          return order(left) - order(right) || String(left.id || '').localeCompare(String(right.id || ''));
+        });
+      }
+      function quotaCell(account, field, rate) {
+        const cell = document.createElement('td');
+        cell.className = 'account-quota-cell';
+        const windows = quotaWindows(account);
+        if (!windows.length) {
+          cell.textContent = '—';
+          if (account.quota_error) cell.title = account.quota_error;
+          return cell;
+        }
+        for (const window of windows) {
+          const line = document.createElement('div');
+          line.className = 'account-quota-line';
+          const label = document.createElement('div');
+          label.className = 'account-quota-label';
+          label.textContent = window.label || window.id || '额度';
+          const detail = document.createElement('div');
+          detail.className = 'account-quota-detail';
+          if (field === 'used') detail.textContent = window.used_percent == null ? '—' : Number(window.used_percent).toFixed(1) + '%';
+          if (field === 'amount') detail.textContent = formatAmount(window.equivalent_usd || 0, window.equivalent_cny || 0, rate);
+          if (field === 'estimate') detail.textContent = window.estimated_quota_usd == null ? '—' : formatAmount(window.estimated_quota_usd, window.estimated_quota_cny, rate);
+          line.append(label, detail);
+          cell.appendChild(line);
+        }
+        if (account.quota_error) cell.title = account.quota_error;
+        return cell;
+      }
       function formatDateTime(value) {
         if (!value) return '当前';
         const date = new Date(value);
@@ -598,17 +634,9 @@
           row.appendChild(cycleCell);
           textCell(row, integer.format(usage.requests || 0) + (usage.failed_requests ? ' / 失败 ' + integer.format(usage.failed_requests) : ''));
           tokenUsageCell(row, usage);
-          textCell(row, formatAmount(usage.total_usd || 0, usage.total_cny || 0, latestReport.currency.usd_to_cny));
-          const quotaCell = document.createElement('td');
-          quotaCell.className = 'account-quota-cell';
-          quotaCell.textContent = account.used_percent == null ? '—' : Number(account.used_percent).toFixed(1) + '%';
-          if (account.quota_error) quotaCell.title = account.quota_error;
-          row.appendChild(quotaCell);
-          const estimateCell = document.createElement('td');
-          estimateCell.className = 'account-quota-cell';
-          estimateCell.textContent = account.estimated_quota_usd == null ? '—' : formatAmount(account.estimated_quota_usd, account.estimated_quota_cny, latestReport.currency.usd_to_cny);
-          estimateCell.title = account.quota_estimate_basis || (account.quota_error || '当前周期等效成本按已使用百分比反推');
-          row.appendChild(estimateCell);
+          row.appendChild(quotaCell(account, 'amount', latestReport.currency.usd_to_cny));
+          row.appendChild(quotaCell(account, 'used', latestReport.currency.usd_to_cny));
+          row.appendChild(quotaCell(account, 'estimate', latestReport.currency.usd_to_cny));
           body.appendChild(row);
         }
       }
@@ -742,33 +770,32 @@
       function cycleQuotaSummary(account, data) {
         const root = document.createElement('div');
         root.className = 'cycle-account-quota';
-        const used = document.createElement('div');
-        used.className = 'cycle-quota-item';
-        const usedLabel = document.createElement('div');
-        usedLabel.className = 'cycle-quota-label';
-        usedLabel.textContent = '当前已使用';
-        const usedValue = document.createElement('div');
-        usedValue.className = 'cycle-quota-value';
-        usedValue.textContent = account.used_percent == null ? '—' : Number(account.used_percent).toFixed(1) + '%';
-        usedValue.title = account.quota_source_window ? '来源窗口：' + account.quota_source_window : 'Codex 主额度窗口';
-        used.append(usedLabel, usedValue);
-        const estimate = document.createElement('div');
-        estimate.className = 'cycle-quota-item';
-        const estimateLabel = document.createElement('div');
-        estimateLabel.className = 'cycle-quota-label';
-        estimateLabel.textContent = '预估总额度（' + selectedCurrency() + '）';
-        const estimateValue = document.createElement('div');
-        estimateValue.className = 'cycle-quota-value';
-        estimateValue.textContent = account.estimated_quota_usd == null ? '—' : formatAmount(account.estimated_quota_usd, account.estimated_quota_cny, data.currency.usd_to_cny);
-        estimateValue.title = account.quota_estimate_basis || '当前周期等效成本按已使用百分比反推';
-        estimate.append(estimateLabel, estimateValue);
-        root.append(used, estimate);
+        const windows = quotaWindows(account);
+        if (windows.length) {
+          for (const window of windows) {
+            const item = document.createElement('div');
+            item.className = 'cycle-quota-item';
+            const label = document.createElement('div');
+            label.className = 'cycle-quota-label';
+            label.textContent = (window.label || window.id || '额度窗口') + ' · 当前已使用';
+            const value = document.createElement('div');
+            value.className = 'cycle-quota-value';
+            value.textContent = (window.used_percent == null ? '—' : Number(window.used_percent).toFixed(1) + '%') + ' · ' + formatAmount(window.equivalent_usd || 0, window.equivalent_cny || 0, data.currency.usd_to_cny);
+            value.title = '等效成本：' + value.textContent;
+            item.append(label, value);
+            const estimate = document.createElement('div');
+            estimate.className = 'cycle-quota-note';
+            estimate.textContent = '预估总额度：' + (window.estimated_quota_usd == null ? '—' : formatAmount(window.estimated_quota_usd, window.estimated_quota_cny, data.currency.usd_to_cny));
+            item.appendChild(estimate);
+            root.appendChild(item);
+          }
+        }
         if (account.quota_error) {
           const error = document.createElement('div');
           error.className = 'cycle-quota-error';
           error.textContent = '本账号检测失败：' + account.quota_error;
           root.appendChild(error);
-        } else if (account.used_percent == null) {
+        } else if (!windows.length) {
           const note = document.createElement('div');
           note.className = 'cycle-quota-note';
           note.textContent = '等待本账号首次额度观测；预估总额度仅在有当前周期成本和使用百分比时显示。';
@@ -776,7 +803,7 @@
         } else {
           const note = document.createElement('div');
           note.className = 'cycle-quota-note';
-          note.textContent = '预估值基于当前周期等效成本反推，不代表 OAuth 或订阅账单额度。';
+          note.textContent = '5 小时与周窗口独立统计；预估值基于各窗口当前等效成本反推，不代表 OAuth 或订阅账单额度。';
           root.appendChild(note);
         }
         return root;
@@ -961,7 +988,7 @@
         byId('total-cost-label').textContent = '等效成本（' + currency + '）';
         byId('total-cost').textContent = formatAmount(total.total_usd, total.total_cny, rate);
         byId('cost-sub').textContent = '输入 ' + formatAmount(total.input_usd, total.input_usd * rate, rate) + ' · 输出 ' + formatAmount(total.output_usd, total.output_usd * rate, rate);
-        byId('amount-header').textContent = '金额（' + currency + '）';
+        byId('amount-header').textContent = '窗口等效金额（' + currency + '）';
         byId('estimate-header').textContent = '预估额度（' + currency + '）';
         byId('trend-title').textContent = '每日成本趋势（' + currency + '）';
         renderAccounts(data.accounts || []);

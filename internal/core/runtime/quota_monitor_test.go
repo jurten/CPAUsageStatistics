@@ -210,6 +210,22 @@ func TestQuotaUsagePercentPrefersCodexPrimaryWindow(t *testing.T) {
 	}
 }
 
+func TestQuotaWindowStatusesExposeCodexFiveHourAndWeeklyWindows(t *testing.T) {
+	fiveHour, weekly := 37.5, 12.25
+	reset := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	windows := quotaWindowStatuses(quotaSnapshot{Windows: []quotaWindowSnapshot{
+		{ID: "code-review.primary", UsedPercent: &fiveHour, ResetAt: reset, WindowSeconds: 5 * 60 * 60},
+		{ID: "codex.secondary", UsedPercent: &weekly, ResetAt: reset, WindowSeconds: 7 * 24 * 60 * 60},
+		{ID: "codex.primary", UsedPercent: &fiveHour, ResetAt: reset, WindowSeconds: 5 * 60 * 60},
+	}})
+	if len(windows) != 2 || windows[0].Label != "5 小时" || windows[1].Label != "周" {
+		t.Fatalf("windows = %+v", windows)
+	}
+	if windows[0].UsedPercent == nil || *windows[0].UsedPercent != fiveHour || windows[1].UsedPercent == nil || *windows[1].UsedPercent != weekly {
+		t.Fatalf("window percentages = %+v", windows)
+	}
+}
+
 func TestQuotaMonitorPollContinuesAfterAccountFailure(t *testing.T) {
 	cfg := testConfig(t)
 	store, err := openUsageStore(cfg)

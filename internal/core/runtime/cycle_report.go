@@ -21,24 +21,37 @@ type cycleReportResponse struct {
 }
 
 type accountCycleStats struct {
-	AuthID              string       `json:"auth_id"`
-	Status              string       `json:"status"`
-	StatusReason        string       `json:"status_reason,omitempty"`
-	AuthIndex           string       `json:"auth_index,omitempty"`
-	AuthName            string       `json:"auth_name,omitempty"`
-	DisplayEmail        string       `json:"display_email,omitempty"`
-	DisplayPlan         string       `json:"display_plan,omitempty"`
-	Provider            string       `json:"provider,omitempty"`
-	UsedPercent         *float64     `json:"used_percent,omitempty"`
-	EstimatedQuotaUSD   *float64     `json:"estimated_quota_usd,omitempty"`
-	EstimatedQuotaCNY   *float64     `json:"estimated_quota_cny,omitempty"`
-	QuotaEstimateBasis  string       `json:"quota_estimate_basis,omitempty"`
-	QuotaSourceWindow   string       `json:"quota_source_window,omitempty"`
-	QuotaLastObservedAt *time.Time   `json:"quota_last_observed_at,omitempty"`
-	QuotaLastSuccessAt  *time.Time   `json:"quota_last_success_at,omitempty"`
-	QuotaError          string       `json:"quota_error,omitempty"`
-	Cycles              []cycleStats `json:"cycles"`
+	AuthID              string             `json:"auth_id"`
+	Status              string             `json:"status"`
+	StatusReason        string             `json:"status_reason,omitempty"`
+	AuthIndex           string             `json:"auth_index,omitempty"`
+	AuthName            string             `json:"auth_name,omitempty"`
+	DisplayEmail        string             `json:"display_email,omitempty"`
+	DisplayPlan         string             `json:"display_plan,omitempty"`
+	Provider            string             `json:"provider,omitempty"`
+	UsedPercent         *float64           `json:"used_percent,omitempty"`
+	EstimatedQuotaUSD   *float64           `json:"estimated_quota_usd,omitempty"`
+	EstimatedQuotaCNY   *float64           `json:"estimated_quota_cny,omitempty"`
+	QuotaEstimateBasis  string             `json:"quota_estimate_basis,omitempty"`
+	QuotaSourceWindow   string             `json:"quota_source_window,omitempty"`
+	QuotaLastObservedAt *time.Time         `json:"quota_last_observed_at,omitempty"`
+	QuotaLastSuccessAt  *time.Time         `json:"quota_last_success_at,omitempty"`
+	QuotaError          string             `json:"quota_error,omitempty"`
+	QuotaWindows        []quotaWindowStats `json:"quota_windows,omitempty"`
+	Cycles              []cycleStats       `json:"cycles"`
 	cyclesAsc           []*cycleStats
+}
+
+type quotaWindowStats struct {
+	ID                string     `json:"id"`
+	Label             string     `json:"label"`
+	UsedPercent       *float64   `json:"used_percent,omitempty"`
+	EquivalentUSD     float64    `json:"equivalent_usd"`
+	EquivalentCNY     float64    `json:"equivalent_cny"`
+	EstimatedQuotaUSD *float64   `json:"estimated_quota_usd,omitempty"`
+	EstimatedQuotaCNY *float64   `json:"estimated_quota_cny,omitempty"`
+	ResetAt           *time.Time `json:"reset_at,omitempty"`
+	WindowSeconds     int64      `json:"window_seconds,omitempty"`
 }
 
 type cycleStats struct {
@@ -119,8 +132,10 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 			earliest = cycle.StartedAt
 		}
 	}
+	monitorSnapshot := quotaMonitorStatus{}
 	if monitor != nil {
-		for _, status := range monitor.snapshotStatus().Accounts {
+		monitorSnapshot = monitor.snapshotStatus()
+		for _, status := range monitorSnapshot.Accounts {
 			if authFilter != "" && authFilter != status.AuthID && authFilter != status.AuthIndex && authFilter != status.AuthName {
 				continue
 			}
@@ -182,11 +197,13 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 			return cycleReportResponse{}, err
 		}
 	}
+	windowUsage := collectQuotaWindowUsage(ctx, monitorSnapshot, store, prices, now, cfg.USDToCNY)
 	for _, account := range accounts {
 		for index := range account.Cycles {
 			finalizeUsage(&account.Cycles[index].Usage)
 		}
-		applyQuotaStatus(account, monitor.snapshotStatus(), cfg.USDToCNY)
+		applyQuotaStatus(account, monitorSnapshot, cfg.USDToCNY)
+		applyQuotaWindowStats(account, monitorSnapshot, windowUsage)
 		sort.Slice(account.Cycles, func(i, j int) bool { return account.Cycles[i].StartedAt.After(account.Cycles[j].StartedAt) })
 		account.cyclesAsc = nil
 		response.Accounts = append(response.Accounts, *account)
@@ -199,6 +216,92 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 		return left.AuthID < right.AuthID
 	})
 	return response, nil
+}
+
+type quotaWindowUsage struct {
+	EquivalentUSD float64
+	EquivalentCNY float64
+}
+
+func collectQuotaWindowUsage(ctx context.Context, monitor quotaMonitorStatus, store *usageStore, prices *priceManager, now time.Time, usdToCNY float64) map[string]map[string]quotaWindowUsage {
+	result := make(map[string]map[string]quotaWindowUsage)
+	if store == nil || prices == nil || len(monitor.Accounts) == 0 {
+		return result
+	}
+	_ = store.query(ctx, time.Time{}, now.Add(time.Nanosecond), func(event usageEvent) error {
+		for _, account := range monitor.Accounts {
+			if !eventMatchesQuotaAccount(event, quotaAccount{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Name: account.AuthName}) {
+				continue
+			}
+			for _, window := range account.Windows {
+				seconds := window.WindowSeconds
+				if seconds <= 0 {
+					seconds = quotaWindowSeconds(window.Label)
+				}
+				if seconds <= 0 || window.ResetAt == nil {
+					continue
+				}
+				start := window.ResetAt.Add(-time.Duration(seconds) * time.Second)
+				if event.RequestedAt.Before(start) || !event.RequestedAt.Before(now.Add(time.Nanosecond)) {
+					continue
+				}
+				estimate := estimateCost(event, prices)
+				byWindow := result[account.AuthID]
+				if byWindow == nil {
+					byWindow = make(map[string]quotaWindowUsage)
+					result[account.AuthID] = byWindow
+				}
+				value := byWindow[window.ID]
+				value.EquivalentUSD += estimate.TotalUSD
+				value.EquivalentCNY += estimate.TotalUSD * usdToCNY
+				byWindow[window.ID] = value
+			}
+		}
+		return nil
+	})
+	return result
+}
+
+func quotaWindowSeconds(label string) int64 {
+	if label == "5 小时" {
+		return 5 * 60 * 60
+	}
+	if label == "周" {
+		return 7 * 24 * 60 * 60
+	}
+	return 0
+}
+
+func applyQuotaWindowStats(account *accountCycleStats, monitor quotaMonitorStatus, usage map[string]map[string]quotaWindowUsage) {
+	if account == nil {
+		return
+	}
+	var quota *quotaAccountStatus
+	for index := range monitor.Accounts {
+		candidate := &monitor.Accounts[index]
+		if authIdentifiersMatch(candidate.AuthID, account.AuthID) || (candidate.AuthIndex != "" && candidate.AuthIndex == account.AuthIndex) || (candidate.AuthName != "" && authIdentifiersMatch(candidate.AuthName, account.AuthName)) {
+			quota = candidate
+			break
+		}
+	}
+	if quota == nil {
+		return
+	}
+	values := usage[quota.AuthID]
+	account.QuotaWindows = make([]quotaWindowStats, 0, len(quota.Windows))
+	for _, window := range quota.Windows {
+		item := quotaWindowStats{ID: window.ID, Label: window.Label, UsedPercent: window.UsedPercent, WindowSeconds: window.WindowSeconds}
+		item.EquivalentUSD = values[window.ID].EquivalentUSD
+		item.EquivalentCNY = values[window.ID].EquivalentCNY
+		item.ResetAt = window.ResetAt
+		if window.UsedPercent != nil && *window.UsedPercent > 0 && item.EquivalentUSD > 0 {
+			estimatedUSD := item.EquivalentUSD / (*window.UsedPercent / 100)
+			estimatedCNY := item.EquivalentCNY / (*window.UsedPercent / 100)
+			item.EstimatedQuotaUSD = &estimatedUSD
+			item.EstimatedQuotaCNY = &estimatedCNY
+		}
+		account.QuotaWindows = append(account.QuotaWindows, item)
+	}
 }
 
 func findCycleAccount(accounts map[string]*accountCycleStats, status quotaAccountStatus) *accountCycleStats {

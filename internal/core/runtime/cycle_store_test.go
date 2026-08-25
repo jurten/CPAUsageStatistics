@@ -98,3 +98,27 @@ func TestApplyQuotaStatusEstimatesCurrentCycleTotal(t *testing.T) {
 		t.Fatalf("estimated CNY = %v", account.EstimatedQuotaCNY)
 	}
 }
+
+func TestApplyQuotaWindowStatsEstimatesBothWindows(t *testing.T) {
+	fiveHour, weekly := 25.0, 10.0
+	account := &accountCycleStats{AuthID: "account-1"}
+	applyQuotaWindowStats(account, quotaMonitorStatus{Accounts: []quotaAccountStatus{{
+		AuthID: "account-1",
+		Windows: []quotaWindowStatus{
+			{ID: "codex.primary", Label: "5 小时", UsedPercent: &fiveHour},
+			{ID: "codex.secondary", Label: "周", UsedPercent: &weekly},
+		},
+	}}}, map[string]map[string]quotaWindowUsage{"account-1": {
+		"codex.primary":   {EquivalentUSD: 8, EquivalentCNY: 57.6},
+		"codex.secondary": {EquivalentUSD: 20, EquivalentCNY: 144},
+	}})
+	if len(account.QuotaWindows) != 2 {
+		t.Fatalf("quota windows = %+v", account.QuotaWindows)
+	}
+	if account.QuotaWindows[0].EstimatedQuotaUSD == nil || *account.QuotaWindows[0].EstimatedQuotaUSD != 32 {
+		t.Fatalf("5h estimate = %+v", account.QuotaWindows[0])
+	}
+	if account.QuotaWindows[1].EstimatedQuotaUSD == nil || *account.QuotaWindows[1].EstimatedQuotaUSD != 200 {
+		t.Fatalf("weekly estimate = %+v", account.QuotaWindows[1])
+	}
+}

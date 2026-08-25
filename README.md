@@ -24,9 +24,9 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 ## 能力
 
 - 按认证文件、模型、提供方和日期统计请求、失败、输入/输出/Reasoning/缓存 Token。
-- 自动观测 Codex 主用量、Code Review 和附加额度窗口；检测到官方到期或提前刷新后结束旧周期并创建新周期。
+- 自动观测 Codex 5 小时主窗口、周窗口、Code Review 和附加额度窗口；检测到官方到期或提前刷新后结束旧周期并创建新周期。
 - 以账号卡片聚合回看每个认证文件的当前和历史周期，展示实际起止时间、精确 Token、请求数及 USD/CNY 等效成本；多个窗口在不同时间重置时会形成不同长度的周期。
-- 认证文件与用量周期合并为统一账号用量表；默认显示启用账号，并可切换到禁用、已删除账号。每行展示当前周期、额度使用和预估额度，点击后进入账号详情二级页面，查看完整周期历史、Token/金额明细及提供方/模型明细。
+- 认证文件与用量周期合并为统一账号用量表；默认显示启用账号，并可切换到禁用、已删除账号。每行同时展示 5 小时和周窗口的使用百分比、窗口内等效金额和预估额度，点击后进入账号详情二级页面，查看完整周期历史、Token/金额明细及提供方/模型明细。
 - 使用 BoltDB 保存逐请求用量，重启后不丢失；队列批量落盘，不阻塞模型响应。
 - 支持 OpenAI/Gemini 的“输入包含缓存”和 Anthropic 的“缓存独立计数”两种计价语义。
 - 逐请求应用上下文长度档位和 `service_tier` 价格，避免先聚合后错误套用高价档。
@@ -52,7 +52,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 
 CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插件商店并搜索 `CPA Usage Statistics`，选择安装即可。插件商店只负责发现和下载，实际版本来自本仓库的 GitHub Release；升级时发布新的 `vX.Y.Z` Release 即可，不需要修改商店条目。
 
-当前发布版本为 `v0.6.1`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
+当前发布版本为 `v0.6.2`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
 
 ## 构建与验证
 
@@ -169,13 +169,13 @@ volumes:
 
 ### GitHub Release 手动安装
 
-每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.6.1` 为例：
+每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.6.2` 为例：
 
 ```bash
-curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.1/cpa-usage-statistics_0.6.1_linux_amd64.zip
-curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.1/checksums.txt
-grep 'cpa-usage-statistics_0.6.1_linux_amd64.zip$' checksums.txt | sha256sum -c -
-unzip -o cpa-usage-statistics_0.6.1_linux_amd64.zip -d /tmp/cpa-usage-statistics
+curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.2/cpa-usage-statistics_0.6.2_linux_amd64.zip
+curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.2/checksums.txt
+grep 'cpa-usage-statistics_0.6.2_linux_amd64.zip$' checksums.txt | sha256sum -c -
+unzip -o cpa-usage-statistics_0.6.2_linux_amd64.zip -d /tmp/cpa-usage-statistics
 install -Dm755 /tmp/cpa-usage-statistics/cpa-usage-statistics.so \
   /path/to/CLIProxyAPI/plugins/linux/amd64/cpa-usage-statistics.so
 ```
@@ -215,7 +215,7 @@ curl -H 'Authorization: Bearer YOUR_MANAGEMENT_KEY' \
 
 默认每 60 秒观测一次。可在插件可视化配置中将 `quota_poll_interval_seconds` 调整到 30–86400 秒（最长 1 Day），或把 `cycle_tracking_enabled` 设为 `false` 完全关闭。每次观测会为每个启用的 Codex 认证文件增加一个只读官方额度请求；单个认证文件失败会记录在该账号状态中，并继续观测队列中的其他账号。
 
-周期卡片会显示 Codex 主额度窗口的当前已使用百分比。若当前周期已经有等效成本，插件会用“当前周期等效成本 ÷ 已使用百分比”反推 USD/CNY 预估总额度；这是用量估算，不是 OAuth 或订阅账单额度，百分比为 0 或缺失时显示 `—`。卡片上的“检测周期”按钮可只检测该认证文件，不会暂停其他账号。
+账号用量表和周期详情会分别显示 Codex 5 小时滚动窗口与周窗口的当前使用百分比、窗口内等效 USD/CNY 金额，以及“窗口等效金额 ÷ 已使用百分比”反推的 USD/CNY 预估总额度；这是用量估算，不是 OAuth 或订阅账单额度，百分比为 0 或缺失时显示 `—`。卡片上的“检测周期”按钮可只检测该认证文件，不会暂停其他账号。
 
 额度观测请求通过 CPA Host HTTP 发出，会使用 CPA 的全局代理配置；认证文件单独配置的代理当前不会自动绑定到这次后台观测。如果某个账号只能通过独立代理访问 `chatgpt.com`，该账号的周期观测会显示错误，但其普通请求和总用量统计不受影响。
 

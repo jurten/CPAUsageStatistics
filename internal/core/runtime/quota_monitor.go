@@ -56,19 +56,31 @@ type quotaMonitorStatus struct {
 }
 
 type quotaAccountStatus struct {
-	AuthID         string     `json:"auth_id"`
-	AuthIndex      string     `json:"auth_index,omitempty"`
-	AuthName       string     `json:"auth_name,omitempty"`
-	Status         string     `json:"status"`
-	StatusReason   string     `json:"status_reason,omitempty"`
-	DisplayEmail   string     `json:"display_email,omitempty"`
-	DisplayPlan    string     `json:"display_plan,omitempty"`
-	Provider       string     `json:"provider,omitempty"`
-	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`
-	LastSuccessAt  *time.Time `json:"last_success_at,omitempty"`
-	UsedPercent    *float64   `json:"used_percent,omitempty"`
-	SourceWindow   string     `json:"source_window,omitempty"`
-	Error          string     `json:"error,omitempty"`
+	AuthID         string              `json:"auth_id"`
+	AuthIndex      string              `json:"auth_index,omitempty"`
+	AuthName       string              `json:"auth_name,omitempty"`
+	Status         string              `json:"status"`
+	StatusReason   string              `json:"status_reason,omitempty"`
+	DisplayEmail   string              `json:"display_email,omitempty"`
+	DisplayPlan    string              `json:"display_plan,omitempty"`
+	Provider       string              `json:"provider,omitempty"`
+	LastObservedAt *time.Time          `json:"last_observed_at,omitempty"`
+	LastSuccessAt  *time.Time          `json:"last_success_at,omitempty"`
+	UsedPercent    *float64            `json:"used_percent,omitempty"`
+	SourceWindow   string              `json:"source_window,omitempty"`
+	Windows        []quotaWindowStatus `json:"quota_windows,omitempty"`
+	Error          string              `json:"error,omitempty"`
+}
+
+// quotaWindowStatus is the live, read-only snapshot of one independent Codex
+// quota window. The legacy top-level fields above remain populated from the
+// primary window for older dashboard clients.
+type quotaWindowStatus struct {
+	ID            string     `json:"id"`
+	Label         string     `json:"label"`
+	UsedPercent   *float64   `json:"used_percent,omitempty"`
+	ResetAt       *time.Time `json:"reset_at,omitempty"`
+	WindowSeconds int64      `json:"window_seconds,omitempty"`
 }
 
 type quotaMonitor struct {
@@ -172,6 +184,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 			continue
 		}
 		accountStatus.UsedPercent, accountStatus.SourceWindow = quotaUsagePercent(snapshot)
+		accountStatus.Windows = quotaWindowStatuses(snapshot)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err = m.store.recordQuotaObservation(ctx, account, snapshot, m.pollInterval)
 		cancel()
@@ -368,6 +381,51 @@ func quotaUsagePercent(snapshot quotaSnapshot) (*float64, string) {
 	return nil, ""
 }
 
+func quotaWindowStatuses(snapshot quotaSnapshot) []quotaWindowStatus {
+	windows := make([]quotaWindowStatus, 0, len(snapshot.Windows))
+	for _, window := range snapshot.Windows {
+		// The account dashboard intentionally shows the two Codex account
+		// windows. Code Review/additional meters remain cycle triggers but are
+		// not account-plan quota columns.
+		if !strings.HasPrefix(window.ID, "codex.") {
+			continue
+		}
+		item := quotaWindowStatus{ID: window.ID, Label: quotaWindowLabel(window.ID, window.WindowSeconds), UsedPercent: window.UsedPercent, WindowSeconds: window.WindowSeconds}
+		if !window.ResetAt.IsZero() {
+			reset := window.ResetAt.UTC()
+			item.ResetAt = &reset
+		}
+		windows = append(windows, item)
+	}
+	sort.Slice(windows, func(i, j int) bool {
+		return quotaWindowOrder(windows[i]) < quotaWindowOrder(windows[j])
+	})
+	return windows
+}
+
+func quotaWindowLabel(id string, seconds int64) string {
+	if seconds > 0 && seconds <= 6*60*60 {
+		return "5 小时"
+	}
+	if strings.HasSuffix(id, ".primary") {
+		return "5 小时"
+	}
+	if seconds >= 24*60*60 || strings.HasSuffix(id, ".secondary") {
+		return "周"
+	}
+	return id
+}
+
+func quotaWindowOrder(window quotaWindowStatus) int {
+	if window.Label == "5 小时" {
+		return 0
+	}
+	if window.Label == "周" {
+		return 1
+	}
+	return 2
+}
+
 func timePointer(value time.Time) *time.Time {
 	value = value.UTC()
 	return &value
@@ -385,6 +443,9 @@ func (m *quotaMonitor) updateAccountStatus(status quotaAccountStatus) {
 			if status.UsedPercent == nil {
 				status.UsedPercent = previous.UsedPercent
 				status.SourceWindow = previous.SourceWindow
+			}
+			if len(status.Windows) == 0 {
+				status.Windows = append([]quotaWindowStatus(nil), previous.Windows...)
 			}
 			if status.LastSuccessAt == nil {
 				status.LastSuccessAt = previous.LastSuccessAt

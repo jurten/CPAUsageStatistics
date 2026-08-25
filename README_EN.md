@@ -10,7 +10,8 @@ Management Keys, OAuth tokens, or credential file contents.
 - Per-auth-file, model, provider, and date usage reports.
 - Exact input, output, reasoning, and cache token counts.
 - USD/CNY reporting with configurable exchange rate and model pricing.
-- Codex quota-cycle detection, including scheduled and early resets.
+- Codex five-hour and weekly quota-window detection, including scheduled and early resets.
+- The account view shows each window's used percentage, equivalent USD/CNY amount, and estimated total quota independently.
 - Account-oriented cycle cards with current usage percentage and estimated
   total capacity.
 - Automatic price synchronization from `models.dev`, with manual overrides.

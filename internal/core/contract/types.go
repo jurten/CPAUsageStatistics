@@ -10,8 +10,8 @@ import (
 const (
 	PluginID          = "cpa-usage-statistics"
 	PluginName        = "CPA Usage Statistics"
-	PluginVersion     = "0.6.1"
-	PluginDescription = "统一展示认证文件状态、当前及历史额度周期、Token 与 USD/CNY 等效 API 成本。"
+	PluginVersion     = "0.6.2"
+	PluginDescription = "统一展示认证文件状态、Codex 5 小时与周额度、Token 及 USD/CNY 等效 API 成本。"
 	ABIVersion        = 1
 	SchemaVersion     = 1
 )
