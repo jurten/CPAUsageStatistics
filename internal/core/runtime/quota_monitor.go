@@ -18,6 +18,11 @@ import (
 
 const codexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
 
+const (
+	quotaFiveHourSeconds = int64(5 * 60 * 60)
+	quotaWeeklySeconds   = int64(7 * 24 * 60 * 60)
+)
+
 type hostAuthFileEntry struct {
 	ID          string `json:"id,omitempty"`
 	AuthIndex   string `json:"auth_index,omitempty"`
@@ -364,15 +369,7 @@ func (m *quotaMonitor) markMissingAccountsDeleted(known map[string]struct{}) {
 }
 
 func quotaUsagePercent(snapshot quotaSnapshot) (*float64, string) {
-	for _, preferred := range []string{"codex.primary", "codex.secondary"} {
-		for _, window := range snapshot.Windows {
-			if window.ID == preferred && window.UsedPercent != nil {
-				value := *window.UsedPercent
-				return &value, window.ID
-			}
-		}
-	}
-	for _, window := range snapshot.Windows {
+	for _, window := range quotaWindowStatuses(snapshot) {
 		if window.UsedPercent != nil {
 			value := *window.UsedPercent
 			return &value, window.ID
@@ -382,38 +379,68 @@ func quotaUsagePercent(snapshot quotaSnapshot) (*float64, string) {
 }
 
 func quotaWindowStatuses(snapshot quotaSnapshot) []quotaWindowStatus {
-	windows := make([]quotaWindowStatus, 0, len(snapshot.Windows))
+	selected := make(map[string]quotaWindowStatus, 2)
+	selectedPriority := make(map[string]int, 2)
 	for _, window := range snapshot.Windows {
-		// The account dashboard intentionally shows the two Codex account
-		// windows. Code Review/additional meters remain cycle triggers but are
-		// not account-plan quota columns.
-		if !strings.HasPrefix(window.ID, "codex.") {
+		label := quotaWindowLabel(window.WindowSeconds)
+		if label == "" {
 			continue
 		}
-		item := quotaWindowStatus{ID: window.ID, Label: quotaWindowLabel(window.ID, window.WindowSeconds), UsedPercent: window.UsedPercent, WindowSeconds: window.WindowSeconds}
+		item := quotaWindowStatus{ID: window.ID, Label: label, UsedPercent: window.UsedPercent, WindowSeconds: window.WindowSeconds}
 		if !window.ResetAt.IsZero() {
 			reset := window.ResetAt.UTC()
 			item.ResetAt = &reset
 		}
+		priority, ok := quotaWindowSourcePriority(window.ID)
+		if !ok {
+			continue
+		}
+		if previous, ok := selected[label]; ok {
+			previousPriority := selectedPriority[label]
+			if priority > previousPriority || (priority == previousPriority && previous.UsedPercent != nil && item.UsedPercent == nil) {
+				continue
+			}
+			if priority == previousPriority && previous.UsedPercent == nil && item.UsedPercent != nil {
+				selected[label] = item
+				continue
+			}
+			if priority == previousPriority && item.ID >= previous.ID {
+				continue
+			}
+		}
+		selected[label] = item
+		selectedPriority[label] = priority
+	}
+	windows := make([]quotaWindowStatus, 0, len(selected))
+	for _, item := range selected {
 		windows = append(windows, item)
 	}
 	sort.Slice(windows, func(i, j int) bool {
-		return quotaWindowOrder(windows[i]) < quotaWindowOrder(windows[j])
+		return quotaWindowOrder(windows[i]) < quotaWindowOrder(windows[j]) ||
+			(quotaWindowOrder(windows[i]) == quotaWindowOrder(windows[j]) && windows[i].ID < windows[j].ID)
 	})
 	return windows
 }
 
-func quotaWindowLabel(id string, seconds int64) string {
-	if seconds > 0 && seconds <= 6*60*60 {
+func quotaWindowLabel(seconds int64) string {
+	switch seconds {
+	case quotaFiveHourSeconds:
 		return "5 小时"
-	}
-	if strings.HasSuffix(id, ".primary") {
-		return "5 小时"
-	}
-	if seconds >= 24*60*60 || strings.HasSuffix(id, ".secondary") {
+	case quotaWeeklySeconds:
 		return "周"
 	}
-	return id
+	return ""
+}
+
+func quotaWindowSourcePriority(id string) (int, bool) {
+	switch {
+	case strings.HasPrefix(id, "codex."):
+		return 0, true
+	case strings.HasPrefix(id, "additional-"):
+		return 1, true
+	default:
+		return 0, false
+	}
 }
 
 func quotaWindowOrder(window quotaWindowStatus) int {
@@ -629,9 +656,14 @@ func appendLimitWindows(target *[]quotaWindowSnapshot, prefix string, limit map[
 			used = math.Max(0, math.Min(100, used))
 			usedPointer = &used
 		}
-		seconds, _ := firstFloat(window, "limit_window_seconds", "limitWindowSeconds")
+		seconds, hasSeconds := firstFloat(window, "limit_window_seconds", "limitWindowSeconds", "window_seconds", "windowSeconds")
+		if !hasSeconds {
+			if minutes, ok := firstFloat(window, "window_minutes", "windowMinutes"); ok {
+				seconds = minutes * 60
+			}
+		}
 		*target = append(*target, quotaWindowSnapshot{
-			ID: prefix + "." + item.role, UsedPercent: usedPointer, ResetAt: resetAt.UTC(), WindowSeconds: int64(seconds),
+			ID: prefix + "." + item.role, UsedPercent: usedPointer, ResetAt: resetAt.UTC(), WindowSeconds: int64(math.Round(seconds)),
 		})
 	}
 }

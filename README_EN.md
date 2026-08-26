@@ -11,6 +11,7 @@ Management Keys, OAuth tokens, or credential file contents.
 - Exact input, output, reasoning, and cache token counts.
 - USD/CNY reporting with configurable exchange rate and model pricing.
 - Codex five-hour and weekly quota-window detection, including scheduled and early resets.
+- The quota periods are identified from the reported window duration (`300`/`18000` for five hours and `10080`/`604800` for one week); `primary` and `secondary` are not treated as fixed period names.
 - The account view shows each window's used percentage, equivalent USD/CNY amount, and estimated total quota independently.
 - Account-oriented cycle cards with current usage percentage and estimated
   total capacity.

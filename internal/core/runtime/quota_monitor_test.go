@@ -116,6 +116,32 @@ func TestParseCodexQuotaSnapshotIncludesMainAndAdditionalWindows(t *testing.T) {
 	}
 }
 
+func TestParseCodexQuotaSnapshotReadsCLIProxyWindowMinutes(t *testing.T) {
+	observed := time.Date(2026, 8, 26, 10, 0, 0, 0, time.UTC)
+	raw := []byte(`{
+  "rate_limit":{
+    "primary_window":{"used_percent":19,"window_minutes":10080,"reset_after_seconds":3600},
+    "secondary_window":{"used_percent":7,"window_minutes":300,"reset_after_seconds":1200}
+  }
+}`)
+	snapshot, err := parseCodexQuotaSnapshot(raw, observed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Windows) != 2 {
+		t.Fatalf("windows = %+v", snapshot.Windows)
+	}
+	if snapshot.Windows[0].ID != "codex.primary" || snapshot.Windows[0].WindowSeconds != quotaWeeklySeconds {
+		t.Fatalf("primary window = %+v", snapshot.Windows[0])
+	}
+	if snapshot.Windows[1].ID != "codex.secondary" || snapshot.Windows[1].WindowSeconds != quotaFiveHourSeconds {
+		t.Fatalf("secondary window = %+v", snapshot.Windows[1])
+	}
+	if !snapshot.Windows[0].ResetAt.Equal(observed.Add(time.Hour)) || !snapshot.Windows[1].ResetAt.Equal(observed.Add(20*time.Minute)) {
+		t.Fatalf("reset times = %+v", snapshot.Windows)
+	}
+}
+
 func TestDetectQuotaResetBoundariesDistinguishesScheduledAndEarlyReset(t *testing.T) {
 	oldReset := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
 	previous := quotaSnapshot{
@@ -199,30 +225,62 @@ func TestQuotaMonitorPollCreatesCycleWithoutPersistingAccessToken(t *testing.T) 
 	}
 }
 
-func TestQuotaUsagePercentPrefersCodexPrimaryWindow(t *testing.T) {
-	primary, secondary := 41.0, 8.0
+func TestQuotaUsagePercentPrefersFiveHourWindowByDuration(t *testing.T) {
+	weekly, fiveHour := 41.0, 8.0
 	used, source := quotaUsagePercent(quotaSnapshot{Windows: []quotaWindowSnapshot{
-		{ID: "code-review.primary", UsedPercent: &secondary},
-		{ID: "codex.primary", UsedPercent: &primary},
+		{ID: "codex.primary", UsedPercent: &weekly, WindowSeconds: quotaWeeklySeconds},
+		{ID: "codex.secondary", UsedPercent: &fiveHour, WindowSeconds: quotaFiveHourSeconds},
 	}})
-	if used == nil || *used != primary || source != "codex.primary" {
+	if used == nil || *used != fiveHour || source != "codex.secondary" {
 		t.Fatalf("used=%v source=%q", used, source)
 	}
 }
 
-func TestQuotaWindowStatusesExposeCodexFiveHourAndWeeklyWindows(t *testing.T) {
+func TestQuotaWindowStatusesClassifyReversedMainWindowsByDuration(t *testing.T) {
 	fiveHour, weekly := 37.5, 12.25
 	reset := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	windows := quotaWindowStatuses(quotaSnapshot{Windows: []quotaWindowSnapshot{
-		{ID: "code-review.primary", UsedPercent: &fiveHour, ResetAt: reset, WindowSeconds: 5 * 60 * 60},
-		{ID: "codex.secondary", UsedPercent: &weekly, ResetAt: reset, WindowSeconds: 7 * 24 * 60 * 60},
-		{ID: "codex.primary", UsedPercent: &fiveHour, ResetAt: reset, WindowSeconds: 5 * 60 * 60},
+		{ID: "codex.primary", UsedPercent: &weekly, ResetAt: reset, WindowSeconds: quotaWeeklySeconds},
+		{ID: "codex.secondary", UsedPercent: &fiveHour, ResetAt: reset, WindowSeconds: quotaFiveHourSeconds},
 	}})
 	if len(windows) != 2 || windows[0].Label != "5 小时" || windows[1].Label != "周" {
 		t.Fatalf("windows = %+v", windows)
 	}
+	if windows[0].ID != "codex.secondary" || windows[1].ID != "codex.primary" {
+		t.Fatalf("window sources = %+v", windows)
+	}
 	if windows[0].UsedPercent == nil || *windows[0].UsedPercent != fiveHour || windows[1].UsedPercent == nil || *windows[1].UsedPercent != weekly {
 		t.Fatalf("window percentages = %+v", windows)
+	}
+}
+
+func TestQuotaWindowStatusesUseAdditionalWindowsAsFallback(t *testing.T) {
+	fiveHour, weekly := 14.0, 36.0
+	windows := quotaWindowStatuses(quotaSnapshot{Windows: []quotaWindowSnapshot{
+		{ID: "additional-alpha.primary", UsedPercent: &fiveHour, WindowSeconds: quotaFiveHourSeconds},
+		{ID: "additional-alpha.secondary", UsedPercent: &weekly, WindowSeconds: quotaWeeklySeconds},
+	}})
+	if len(windows) != 2 || windows[0].ID != "additional-alpha.primary" || windows[1].ID != "additional-alpha.secondary" {
+		t.Fatalf("windows = %+v", windows)
+	}
+}
+
+func TestQuotaWindowStatusesPreferMainAndIgnoreUnknownDurations(t *testing.T) {
+	mainFiveHour, additionalFiveHour, weekly := 9.0, 91.0, 22.0
+	windows := quotaWindowStatuses(quotaSnapshot{Windows: []quotaWindowSnapshot{
+		{ID: "additional-alpha.primary", UsedPercent: &additionalFiveHour, WindowSeconds: quotaFiveHourSeconds},
+		{ID: "codex.secondary", UsedPercent: &mainFiveHour, WindowSeconds: quotaFiveHourSeconds},
+		{ID: "additional-alpha.secondary", UsedPercent: &weekly, WindowSeconds: quotaWeeklySeconds},
+		{ID: "codex.primary", UsedPercent: &weekly, WindowSeconds: 24 * 60 * 60},
+	}})
+	if len(windows) != 2 || windows[0].ID != "codex.secondary" || windows[1].ID != "additional-alpha.secondary" {
+		t.Fatalf("windows = %+v", windows)
+	}
+	if windows[0].UsedPercent == nil || *windows[0].UsedPercent != mainFiveHour {
+		t.Fatalf("five-hour window = %+v", windows[0])
+	}
+	if used, source := quotaUsagePercent(quotaSnapshot{Windows: []quotaWindowSnapshot{{ID: "code-review.primary", UsedPercent: &weekly, WindowSeconds: quotaFiveHourSeconds}}}); used != nil || source != "" {
+		t.Fatalf("code review fallback = %v, %q", used, source)
 	}
 }
 

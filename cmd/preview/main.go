@@ -55,9 +55,17 @@ func sampleCycles() map[string]any {
 		activeStart := now.Add(-85*time.Minute - offset)
 		previousStart := now.Add(-6*time.Hour - offset)
 		baselineStart := now.Add(-30*time.Hour - offset)
+		fiveHourAmount := 6.2741 + usdSeed
+		weeklyAmount := 54.0368 + usdSeed*2
+		fiveHourUsed := 18.5 + float64(seed)
+		weeklyUsed := 42.0 + float64(seed)
 		return map[string]any{
 			"auth_id": authID, "auth_name": authID, "display_email": email, "display_plan": plan, "provider": "codex", "status": status,
-			"used_percent": 18.5 + float64(seed), "estimated_quota_usd": (6.2741 + usdSeed) / ((18.5 + float64(seed)) / 100), "estimated_quota_cny": ((6.2741 + usdSeed) / ((18.5 + float64(seed)) / 100)) * 7.2, "quota_source_window": "codex.primary", "quota_estimate_basis": "当前周期等效成本 ÷ 主额度已使用百分比；仅为估算",
+			"used_percent": fiveHourUsed, "estimated_quota_usd": fiveHourAmount / (fiveHourUsed / 100), "estimated_quota_cny": (fiveHourAmount / (fiveHourUsed / 100)) * 7.2, "quota_source_window": "codex.primary", "quota_estimate_basis": "当前周期等效成本 ÷ 主额度已使用百分比；仅为估算",
+			"quota_windows": []any{
+				map[string]any{"id": "codex.primary", "label": "5 小时", "used_percent": fiveHourUsed, "equivalent_usd": fiveHourAmount, "equivalent_cny": fiveHourAmount * 7.2, "estimated_quota_usd": fiveHourAmount / (fiveHourUsed / 100), "estimated_quota_cny": (fiveHourAmount / (fiveHourUsed / 100)) * 7.2, "window_seconds": 18000, "reset_at": now.Add(3 * time.Hour)},
+				map[string]any{"id": "codex.secondary", "label": "周", "used_percent": weeklyUsed, "equivalent_usd": weeklyAmount, "equivalent_cny": weeklyAmount * 7.2, "estimated_quota_usd": weeklyAmount / (weeklyUsed / 100), "estimated_quota_cny": (weeklyAmount / (weeklyUsed / 100)) * 7.2, "window_seconds": 604800, "reset_at": now.Add(4 * 24 * time.Hour)},
+			},
 			"cycles": []any{
 				map[string]any{"id": authID + "-active", "started_at": activeStart, "duration_seconds": int64(now.Sub(activeStart) / time.Second), "started_by": "early_reset_observed", "status": "active", "usage": usage(37+seed, 8_450_312+seed*120_000, 801_995+seed*9_000, 6_403_102+seed*95_000, 6.2741+usdSeed)},
 				map[string]any{"id": authID + "-closed", "started_at": previousStart, "ended_at": activeStart, "duration_seconds": int64(activeStart.Sub(previousStart) / time.Second), "started_by": "initial_observation", "ended_by": "early_reset_observed", "status": "closed", "usage": usage(189+seed*7, 63_120_445+seed*450_000, 6_108_772+seed*12_000, 45_203_114+seed*260_000, 54.0368+usdSeed*2)},

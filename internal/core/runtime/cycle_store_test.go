@@ -122,3 +122,34 @@ func TestApplyQuotaWindowStatsEstimatesBothWindows(t *testing.T) {
 		t.Fatalf("weekly estimate = %+v", account.QuotaWindows[1])
 	}
 }
+
+func TestCollectQuotaWindowUsageUsesReportedWindowDuration(t *testing.T) {
+	cfg := testConfig(t)
+	store, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	now := time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
+	account := quotaAccount{AuthID: "account-1", AuthIndex: "index-1", Name: "codex-account.json", Provider: "codex"}
+	store.enqueue(usageEvent{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-time.Hour), InputTokens: 1_000_000, TotalTokens: 1_000_000})
+	store.enqueue(usageEvent{AuthID: account.AuthID, AuthIndex: account.AuthIndex, Provider: "codex", Model: "gpt-5.6", RequestedAt: now.Add(-24 * time.Hour), InputTokens: 2_000_000, TotalTokens: 2_000_000})
+	if err := store.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	prices := testPriceManager(map[string]modelPrice{"openai/gpt-5.6": {Input: 1, AccountingMode: accountingInputIncludesCache, Source: "manual"}})
+	monitor := quotaMonitorStatus{Accounts: []quotaAccountStatus{{
+		AuthID: account.AuthID, AuthIndex: account.AuthIndex, AuthName: account.Name,
+		Windows: []quotaWindowStatus{
+			{ID: "codex.primary", Label: "周", WindowSeconds: quotaWeeklySeconds, ResetAt: timePointer(now.Add(2 * 24 * time.Hour))},
+			{ID: "codex.secondary", Label: "5 小时", WindowSeconds: quotaFiveHourSeconds, ResetAt: timePointer(now.Add(2 * time.Hour))},
+		},
+	}}}
+	usage := collectQuotaWindowUsage(context.Background(), monitor, store, prices, now, 7.2)
+	if got := usage[account.AuthID]["codex.secondary"].EquivalentUSD; got != 1 {
+		t.Fatalf("5h equivalent USD = %v, want 1", got)
+	}
+	if got := usage[account.AuthID]["codex.primary"].EquivalentUSD; got != 3 {
+		t.Fatalf("weekly equivalent USD = %v, want 3", got)
+	}
+}

@@ -24,7 +24,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 ## 能力
 
 - 按认证文件、模型、提供方和日期统计请求、失败、输入/输出/Reasoning/缓存 Token。
-- 自动观测 Codex 5 小时主窗口、周窗口、Code Review 和附加额度窗口；检测到官方到期或提前刷新后结束旧周期并创建新周期。
+- 自动观测 Codex 额度窗口、Code Review 和附加额度窗口；按窗口实际时长识别 5 小时与周周期，检测到官方到期或提前刷新后结束旧周期并创建新周期。
 - 以账号卡片聚合回看每个认证文件的当前和历史周期，展示实际起止时间、精确 Token、请求数及 USD/CNY 等效成本；多个窗口在不同时间重置时会形成不同长度的周期。
 - 认证文件与用量周期合并为统一账号用量表；默认显示启用账号，并可切换到禁用、已删除账号。每行同时展示 5 小时和周窗口的使用百分比、窗口内等效金额和预估额度，点击后进入账号详情二级页面，查看完整周期历史、Token/金额明细及提供方/模型明细。
 - 使用 BoltDB 保存逐请求用量，重启后不丢失；队列批量落盘，不阻塞模型响应。
@@ -52,7 +52,7 @@ CPA 的 `usage-statistics-enabled` 只控制旧的内存/队列输出，不需�
 
 CPA 内置官方插件注册表。打开 CPA 的“插件管理”，刷新插件商店并搜索 `CPA Usage Statistics`，选择安装即可。插件商店只负责发现和下载，实际版本来自本仓库的 GitHub Release；升级时发布新的 `vX.Y.Z` Release 即可，不需要修改商店条目。
 
-当前发布版本为 `v0.6.2`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
+当前发布版本为 `v0.6.3`。在官方商店 PR 合并并且 CPA 刷新注册表后，搜索结果才会对所有用户可见。
 
 ## 构建与验证
 
@@ -169,13 +169,13 @@ volumes:
 
 ### GitHub Release 手动安装
 
-每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.6.2` 为例：
+每个 Release 提供 CPA 插件商店兼容的 ZIP 和 `checksums.txt`。以 Linux x86_64 的 `v0.6.3` 为例：
 
 ```bash
-curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.2/cpa-usage-statistics_0.6.2_linux_amd64.zip
-curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.2/checksums.txt
-grep 'cpa-usage-statistics_0.6.2_linux_amd64.zip$' checksums.txt | sha256sum -c -
-unzip -o cpa-usage-statistics_0.6.2_linux_amd64.zip -d /tmp/cpa-usage-statistics
+curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.3/cpa-usage-statistics_0.6.3_linux_amd64.zip
+curl -fL -O https://github.com/Oniokey/CPAUsageStatistics/releases/download/v0.6.3/checksums.txt
+grep 'cpa-usage-statistics_0.6.3_linux_amd64.zip$' checksums.txt | sha256sum -c -
+unzip -o cpa-usage-statistics_0.6.3_linux_amd64.zip -d /tmp/cpa-usage-statistics
 install -Dm755 /tmp/cpa-usage-statistics/cpa-usage-statistics.so \
   /path/to/CLIProxyAPI/plugins/linux/amd64/cpa-usage-statistics.so
 ```
@@ -207,10 +207,11 @@ curl -H 'Authorization: Bearer YOUR_MANAGEMENT_KEY' \
 ## 周期识别规则
 
 - 只使用 Codex 官方 `https://chatgpt.com/backend-api/wham/usage` 返回的 `reset_at`、窗口长度和使用百分比，不按日历或固定时长猜测边界。
+- 5 小时与周周期按官方窗口实际时长识别：`window_minutes=300` 或 `limit_window_seconds=18000` 为 5 小时，`window_minutes=10080` 或 `limit_window_seconds=604800` 为周；`primary`/`secondary` 只是窗口角色，不固定对应某个周期。
 - 上一个 `reset_at` 到期后窗口推进，周期按该时间点精确切分，并标记为“官方到期重置”。
 - 在 `reset_at` 到期前窗口提前推进，会在下一次观测时切分，并标记为“提前刷新（观测）”；这覆盖 Codex Reset Credit 主动重置，但 CPA 插件 ABI 不会直接通知按钮点击事件，所以边界精度取决于 `quota_poll_interval_seconds`。
 - 主用量、Code Review 或附加额度中任一可观测窗口刷新都会开启新周期；同一次观测中同时刷新的窗口会合并为一个边界。
-- 第一次启用周期跟踪时，插件会用 `reset_at - limit_window_seconds` 推算当前窗口起点；更早的既有请求归入“历史基线”，并明确标记其真实周期边界未知。
+- 第一次启用周期跟踪时，插件会用 `reset_at - 窗口长度` 推算当前窗口起点；更早的既有请求归入“历史基线”，并明确标记其真实周期边界未知。
 - 当前实现仅对 CPA 能安全取得官方额度快照的 Codex 认证文件自动切周期。其他 Provider 的请求仍正常进入总用量报表，但不会伪造周期边界。
 
 默认每 60 秒观测一次。可在插件可视化配置中将 `quota_poll_interval_seconds` 调整到 30–86400 秒（最长 1 Day），或把 `cycle_tracking_enabled` 设为 `false` 完全关闭。每次观测会为每个启用的 Codex 认证文件增加一个只读官方额度请求；单个认证文件失败会记录在该账号状态中，并继续观测队列中的其他账号。

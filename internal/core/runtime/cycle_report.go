@@ -235,9 +235,6 @@ func collectQuotaWindowUsage(ctx context.Context, monitor quotaMonitorStatus, st
 			}
 			for _, window := range account.Windows {
 				seconds := window.WindowSeconds
-				if seconds <= 0 {
-					seconds = quotaWindowSeconds(window.Label)
-				}
 				if seconds <= 0 || window.ResetAt == nil {
 					continue
 				}
@@ -260,16 +257,6 @@ func collectQuotaWindowUsage(ctx context.Context, monitor quotaMonitorStatus, st
 		return nil
 	})
 	return result
-}
-
-func quotaWindowSeconds(label string) int64 {
-	if label == "5 小时" {
-		return 5 * 60 * 60
-	}
-	if label == "周" {
-		return 7 * 24 * 60 * 60
-	}
-	return 0
 }
 
 func applyQuotaWindowStats(account *accountCycleStats, monitor quotaMonitorStatus, usage map[string]map[string]quotaWindowUsage) {
