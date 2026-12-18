@@ -129,7 +129,7 @@ func callNativeHost(method string, request []byte) ([]byte, error) {
 	nativeHostMu.RLock()
 	defer nativeHostMu.RUnlock()
 	if nativeHostAPI == nil {
-		return nil, errors.New("CPA host callback 不可用")
+		return nil, errors.New("CPA host callback is unavailable")
 	}
 	cMethod := C.CString(method)
 	defer C.free(unsafe.Pointer(cMethod))
@@ -141,14 +141,14 @@ func callNativeHost(method string, request []byte) ([]byte, error) {
 	rc := C.cliproxy_call_host(nativeHostAPI, cMethod, requestPtr, C.size_t(len(request)), &response)
 	if response.ptr == nil || response.len == 0 {
 		if rc != 0 {
-			return nil, fmt.Errorf("CPA host callback %s 失败: rc=%d", method, int(rc))
+			return nil, fmt.Errorf("CPA host callback %s failed: rc=%d", method, int(rc))
 		}
-		return nil, fmt.Errorf("CPA host callback %s 返回空响应", method)
+		return nil, fmt.Errorf("CPA host callback %s returned an empty response", method)
 	}
 	defer C.cliproxy_free_host_buffer(nativeHostAPI, response.ptr, response.len)
 	raw := C.GoBytes(response.ptr, C.int(response.len))
 	if rc != 0 {
-		return raw, fmt.Errorf("CPA host callback %s 失败: rc=%d", method, int(rc))
+		return raw, fmt.Errorf("CPA host callback %s failed: rc=%d", method, int(rc))
 	}
 	return raw, nil
 }

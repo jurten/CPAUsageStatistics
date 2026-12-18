@@ -35,13 +35,13 @@ type nativeHostRPCClient struct{}
 func (nativeHostRPCClient) Call(method string, request any, response any) error {
 	rawRequest, err := json.Marshal(request)
 	if err != nil {
-		return fmt.Errorf("序列化 CPA host 请求失败: %w", err)
+		return fmt.Errorf("failed to serialize CPA host request: %w", err)
 	}
 	hostCallerMu.RLock()
 	caller := hostCaller
 	hostCallerMu.RUnlock()
 	if caller == nil {
-		return errors.New("CPA host callback 不可用")
+		return errors.New("CPA host callback is unavailable")
 	}
 	rawResponse, callErr := caller(method, rawRequest)
 	if callErr != nil && len(rawResponse) == 0 {
@@ -52,19 +52,19 @@ func (nativeHostRPCClient) Call(method string, request any, response any) error 
 		if callErr != nil {
 			return callErr
 		}
-		return fmt.Errorf("解析 CPA host 响应失败: %w", err)
+		return fmt.Errorf("failed to parse CPA host response: %w", err)
 	}
 	if !result.OK {
 		if result.Error != nil && strings.TrimSpace(result.Error.Message) != "" {
 			return fmt.Errorf("CPA host callback %s: %s", method, result.Error.Message)
 		}
-		return fmt.Errorf("CPA host callback %s 失败", method)
+		return fmt.Errorf("CPA host callback %s failed", method)
 	}
 	if response == nil || len(result.Result) == 0 {
 		return nil
 	}
 	if err = json.Unmarshal(result.Result, response); err != nil {
-		return fmt.Errorf("解析 CPA host callback %s 结果失败: %w", method, err)
+		return fmt.Errorf("failed to parse CPA host callback %s result: %w", method, err)
 	}
 	return nil
 }

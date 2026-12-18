@@ -1,7 +1,7 @@
-# 合并到 CLIProxyAPI 的 config.yaml。
+# Merge into the CLIProxyAPI config.yaml.
 remote-management:
-  # 插件的 JSON API 由 CPA Management Key 统一保护；插件页自动复用面板保存的 Key。
-  secret-key: "请替换为强随机密钥"
+  # The plugin JSON API is protected by the CPA Management Key; the plugin page reuses the key saved by the panel.
+  secret-key: "replace-with-a-strong-random-secret"
 
 plugins:
   enabled: true
@@ -11,35 +11,35 @@ plugins:
       enabled: true
       priority: 10
 
-      # 相对路径以 CPA 进程工作目录为基准。Docker 部署请挂载该目录。
+      # Relative paths are resolved from the CPA process working directory. Mount this directory in Docker deployments.
       data_file: "./data/cpa-usage-statistics.db"
       retention_days: 400
       queue_size: 10000
       flush_interval_seconds: 1
 
-      # 默认忽略 generate=false 的 Token 计数类请求。
+      # generate=false token-counting requests are ignored by default.
       include_non_generation: false
 
-      # 自动读取 Codex 官方额度快照；官方到期或提前刷新都会开启新用量周期。
+      # Reads official Codex quota snapshots; a scheduled or early reset starts a new usage cycle.
       cycle_tracking_enabled: true
-      # 观测间隔越短，主动重置边界越准确；允许 30–86400 秒（最长 1 Day）。
+      # Shorter intervals detect early resets more precisely; 30–86400 seconds (max 1 day).
       quota_poll_interval_seconds: 60
 
-      # 固定汇率；报表会明确返回本次计算使用的汇率。
+      # Fixed exchange rate; reports include the rate used.
       usd_to_cny: 7.20
       timezone: "Asia/Shanghai"
 
       pricing:
-        # 从 models.dev 同步每百万 Token 的价格；失败时继续使用最后一次有效缓存。
+        # Syncs per-million-token prices from models.dev; falls back to the last valid cache on failure.
         auto_sync: true
         source_url: "https://models.dev/api.json"
         cache_file: "./data/cpa-usage-statistics-prices.json"
         sync_interval_hours: 24
         request_timeout_seconds: 15
 
-        # 手工价格优先于同步目录。键支持精确值和 glob，例如 openai/gpt-5.*。
-        # input_includes_cache：Input Token 已包含缓存 Token（OpenAI/Gemini 常见）。
-        # input_excludes_cache：Input、Cache Read、Cache Creation 独立（Anthropic 常见）。
+        # Manual prices take precedence over the synced catalog. Keys support exact names and globs, e.g. openai/gpt-5.*.
+        # input_includes_cache: input tokens already include cached tokens (common for OpenAI/Gemini).
+        # input_excludes_cache: input, cache read, and cache creation are separate (common for Anthropic).
         manual: {}
         # manual:
         #   "openai/gpt-5.6":
@@ -61,5 +61,5 @@ plugins:
         #         cache_read: 1
         #         cache_creation: 12.5
 
-      # CPA provider 名到价格目录 provider 名的额外映射；会覆盖内置映射。
+      # Extra mapping from CPA provider names to price catalog provider names; overrides built-in mappings.
       provider_aliases: {}

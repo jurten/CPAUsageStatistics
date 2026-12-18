@@ -41,7 +41,7 @@ func (r *pluginRuntime) configure(raw []byte) error {
 		if newStore != oldStore {
 			newStore.close()
 		}
-		return fmt.Errorf("初始化价格目录失败: %w", err)
+		return fmt.Errorf("failed to initialize price catalog: %w", err)
 	}
 	newQuotaMonitor := newQuotaMonitor(cfg, newStore, nativeHostRPCClient{})
 	r.mu.Lock()
