@@ -127,7 +127,7 @@ func New(cfg Config) (*PriceManager, error) {
 	if raw, err := os.ReadFile(cfg.Pricing.CacheFile); err == nil {
 		catalog, parseErr := parseModelsDevCatalog(raw, time.Now().UTC())
 		if parseErr != nil {
-			manager.lastError = "读取价格缓存失败: " + parseErr.Error()
+			manager.lastError = "failed to read price cache: " + parseErr.Error()
 		} else {
 			manager.catalog = catalog
 			manager.entryCount = len(catalog)
@@ -136,7 +136,7 @@ func New(cfg Config) (*PriceManager, error) {
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("读取价格缓存失败: %w", err)
+		return nil, fmt.Errorf("failed to read price cache: %w", err)
 	}
 	go manager.loop()
 	return manager, nil
@@ -170,7 +170,7 @@ func (m *PriceManager) loop() {
 
 func (m *PriceManager) Sync(ctx context.Context) error {
 	if m == nil {
-		return errors.New("价格管理器未初始化")
+		return errors.New("price manager is not initialized")
 	}
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
@@ -431,11 +431,11 @@ func normalizeModelPrice(price modelPrice) (modelPrice, error) {
 	}
 	price.AccountingMode = strings.TrimSpace(price.AccountingMode)
 	if price.AccountingMode != "" && price.AccountingMode != accountingInputIncludesCache && price.AccountingMode != accountingInputExcludesCache {
-		return modelPrice{}, fmt.Errorf("accounting_mode 仅支持 %s 或 %s", accountingInputIncludesCache, accountingInputExcludesCache)
+		return modelPrice{}, fmt.Errorf("accounting_mode must be %s or %s", accountingInputIncludesCache, accountingInputExcludesCache)
 	}
 	for index, tier := range price.ContextTiers {
 		if tier.Threshold <= 0 {
-			return modelPrice{}, fmt.Errorf("context_tiers[%d].threshold 必须大于 0", index)
+			return modelPrice{}, fmt.Errorf("context_tiers[%d].threshold must be greater than 0", index)
 		}
 		if err := validateRates(tier.Rates()); err != nil {
 			return modelPrice{}, fmt.Errorf("context_tiers[%d]: %w", index, err)
@@ -446,14 +446,14 @@ func normalizeModelPrice(price modelPrice) (modelPrice, error) {
 	for rawName, tier := range price.ServiceTiers {
 		name := normalizeDimension(rawName)
 		if name == "" {
-			return modelPrice{}, errors.New("service_tiers 包含空名称")
+			return modelPrice{}, errors.New("service_tiers contains an empty name")
 		}
 		if err := validateRates(tier.Rates()); err != nil {
 			return modelPrice{}, fmt.Errorf("service_tiers.%s: %w", rawName, err)
 		}
 		for index, contextTier := range tier.ContextTiers {
 			if contextTier.Threshold <= 0 {
-				return modelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d].threshold 必须大于 0", rawName, index)
+				return modelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d].threshold must be greater than 0", rawName, index)
 			}
 			if err := validateRates(contextTier.Rates()); err != nil {
 				return modelPrice{}, fmt.Errorf("service_tiers.%s.context_tiers[%d]: %w", rawName, index, err)
@@ -471,7 +471,7 @@ func validateRates(rates tokenRates) error {
 		"input": rates.Input, "output": rates.Output, "cache_read": rates.CacheRead, "cache_creation": rates.CacheCreation,
 	} {
 		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) || value > 1_000_000 {
-			return fmt.Errorf("%s 必须是 0 到 1000000 之间的有限数值", name)
+			return fmt.Errorf("%s must be a finite number between 0 and 1000000", name)
 		}
 	}
 	return nil
@@ -528,7 +528,7 @@ func parseModelsDevCatalog(raw []byte, updatedAt time.Time) (map[string]modelPri
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	var providers map[string]modelsDevProvider
 	if err := decoder.Decode(&providers); err != nil {
-		return nil, fmt.Errorf("解析 models.dev 价格目录失败: %w", err)
+		return nil, fmt.Errorf("failed to parse models.dev price catalog: %w", err)
 	}
 	catalog := make(map[string]modelPrice)
 	for rawProvider, provider := range providers {
@@ -567,7 +567,7 @@ func parseModelsDevCatalog(raw []byte, updatedAt time.Time) (map[string]modelPri
 		}
 	}
 	if len(catalog) == 0 {
-		return nil, errors.New("models.dev 价格目录没有可用的模型价格")
+		return nil, errors.New("models.dev price catalog has no usable model prices")
 	}
 	return catalog, nil
 }
@@ -597,16 +597,16 @@ func modelPriceFromModelsDev(cost *modelsDevCost, provider string, updatedAt tim
 func fetchPriceCatalog(ctx context.Context, sourceURL string, timeoutSeconds int) ([]byte, error) {
 	parsed, err := url.Parse(sourceURL)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
-		return nil, errors.New("价格目录 URL 无效或不是 HTTPS")
+		return nil, errors.New("price catalog URL is invalid or not HTTPS")
 	}
 	client := &http.Client{
 		Timeout: time.Duration(timeoutSeconds) * time.Second,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 3 {
-				return errors.New("价格目录重定向次数过多")
+				return errors.New("too many price catalog redirects")
 			}
 			if request.URL.Scheme != "https" {
-				return errors.New("价格目录重定向必须保持 HTTPS")
+				return errors.New("price catalog redirects must stay on HTTPS")
 			}
 			return nil
 		},
@@ -619,22 +619,22 @@ func fetchPriceCatalog(ctx context.Context, sourceURL string, timeoutSeconds int
 	request.Header.Set("User-Agent", pluginID+"/"+pluginVersion)
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("下载价格目录失败: %w", err)
+		return nil, fmt.Errorf("failed to download price catalog: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("下载价格目录失败: HTTP %d", response.StatusCode)
+		return nil, fmt.Errorf("failed to download price catalog: HTTP %d", response.StatusCode)
 	}
 	contentType := strings.ToLower(response.Header.Get("Content-Type"))
 	if contentType != "" && !strings.Contains(contentType, "json") && !strings.Contains(contentType, "octet-stream") {
-		return nil, fmt.Errorf("价格目录响应不是 JSON: %s", contentType)
+		return nil, fmt.Errorf("price catalog response is not JSON: %s", contentType)
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxPriceCatalogBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("读取价格目录失败: %w", err)
+		return nil, fmt.Errorf("failed to read price catalog: %w", err)
 	}
 	if len(raw) > maxPriceCatalogBytes {
-		return nil, fmt.Errorf("价格目录超过 %d 字节", maxPriceCatalogBytes)
+		return nil, fmt.Errorf("price catalog exceeds %d bytes", maxPriceCatalogBytes)
 	}
 	return raw, nil
 }

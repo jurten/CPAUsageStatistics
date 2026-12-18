@@ -105,8 +105,8 @@ func TestApplyQuotaWindowStatsEstimatesBothWindows(t *testing.T) {
 	applyQuotaWindowStats(account, quotaMonitorStatus{Accounts: []quotaAccountStatus{{
 		AuthID: "account-1",
 		Windows: []quotaWindowStatus{
-			{ID: "codex.primary", Label: "5 小时", UsedPercent: &fiveHour},
-			{ID: "codex.secondary", Label: "周", UsedPercent: &weekly},
+			{ID: "codex.primary", Label: "5h", UsedPercent: &fiveHour},
+			{ID: "codex.secondary", Label: "Weekly", UsedPercent: &weekly},
 		},
 	}}}, map[string]map[string]quotaWindowUsage{"account-1": {
 		"codex.primary":   {EquivalentUSD: 8, EquivalentCNY: 57.6},
@@ -141,8 +141,8 @@ func TestCollectQuotaWindowUsageUsesReportedWindowDuration(t *testing.T) {
 	monitor := quotaMonitorStatus{Accounts: []quotaAccountStatus{{
 		AuthID: account.AuthID, AuthIndex: account.AuthIndex, AuthName: account.Name,
 		Windows: []quotaWindowStatus{
-			{ID: "codex.primary", Label: "周", WindowSeconds: quotaWeeklySeconds, ResetAt: timePointer(now.Add(2 * 24 * time.Hour))},
-			{ID: "codex.secondary", Label: "5 小时", WindowSeconds: quotaFiveHourSeconds, ResetAt: timePointer(now.Add(2 * time.Hour))},
+			{ID: "codex.primary", Label: "Weekly", WindowSeconds: quotaWeeklySeconds, ResetAt: timePointer(now.Add(2 * 24 * time.Hour))},
+			{ID: "codex.secondary", Label: "5h", WindowSeconds: quotaFiveHourSeconds, ResetAt: timePointer(now.Add(2 * time.Hour))},
 		},
 	}}}
 	usage := collectQuotaWindowUsage(context.Background(), monitor, store, prices, now, 7.2)

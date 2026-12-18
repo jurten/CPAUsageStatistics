@@ -245,7 +245,7 @@ func TestQuotaWindowStatusesClassifyReversedMainWindowsByDuration(t *testing.T) 
 		{ID: "codex.primary", UsedPercent: &weekly, ResetAt: reset, WindowSeconds: quotaWeeklySeconds},
 		{ID: "codex.secondary", UsedPercent: &fiveHour, ResetAt: reset, WindowSeconds: quotaFiveHourSeconds},
 	}})
-	if len(windows) != 2 || windows[0].Label != "5 小时" || windows[1].Label != "周" {
+	if len(windows) != 2 || windows[0].Label != "5h" || windows[1].Label != "Weekly" {
 		t.Fatalf("windows = %+v", windows)
 	}
 	if windows[0].ID != "codex.secondary" || windows[1].ID != "codex.primary" {

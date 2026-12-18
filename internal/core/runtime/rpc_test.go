@@ -93,7 +93,7 @@ func TestManagementRegistrationDeclaresDashboardDescription(t *testing.T) {
 		t.Fatalf("resources = %#v", result.Resources)
 	}
 	resource := result.Resources[0]
-	if resource.Menu != "账号用量" || resource.Description != pluginDescription {
+	if resource.Menu != "Account Usage" || resource.Description != pluginDescription {
 		t.Fatalf("resource = %#v", resource)
 	}
 }
@@ -110,37 +110,37 @@ func TestDashboardReusesPanelCredentialAndCompactsUsageColumns(t *testing.T) {
 		"cycle-account-grid",
 		"cycle-account-card",
 		"cycle-history",
-		"历史周期",
+		"Past cycles",
 		"sumCycleUsage",
 		"/cycles/refresh",
 		"account.display_email",
 		"account.display_plan",
 		"plan-badge",
-		"邮箱 / 套餐",
-		"Token 用量",
-		"金额（USD）",
+		"Email / plan",
+		"Token usage",
+		"Amount (USD)",
 		"estimate-header",
-		"预估额度（USD）",
-		"输入 ' + integer.format(usage.input_tokens || 0) + ' / 输出 '",
-		"缓存 ' + integer.format",
-		"当前已使用",
-		"预估总额度",
+		"Estimated quota (USD)",
+		"Input ' + integer.format(usage.input_tokens || 0) + ' / Output '",
+		"Cache ' + integer.format",
+		"Currently used",
+		"Estimated total quota",
 		"cycle-account-refresh",
 		"auth_id=" + "' + encodeURIComponent(authID)",
 		"data-status=\"enabled\"",
 		"data-status=\"disabled\"",
 		"data-status=\"deleted\"",
-		"当前周期",
+		"Current cycle",
 		"account-detail-view",
-		"返回账号列表",
+		"Back to accounts",
 		"history.pushState",
-		"账号详情",
+		"Account details",
 	} {
 		if !strings.Contains(dashboard, expected) {
 			t.Fatalf("dashboard missing %q", expected)
 		}
 	}
-	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "id=\"cycles-table\"", "id=\"cycle-amount-header\"", "colspan=\"11\"", "<th>提供方 / 模型</th>", "<th>状态</th>", "className = 'account-status'", "account-detail-row"} {
+	for _, removed := range []string{"id=\"management-key\"", "id=\"connect\"", "id=\"cycles-table\"", "id=\"cycle-amount-header\"", "colspan=\"11\"", "<th>Provider / model</th>", "<th>Status</th>", "className = 'account-status'", "account-detail-row"} {
 		if strings.Contains(dashboard, removed) {
 			t.Fatalf("dashboard still contains %q", removed)
 		}

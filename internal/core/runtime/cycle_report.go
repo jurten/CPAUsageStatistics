@@ -70,7 +70,7 @@ type cycleStats struct {
 
 func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, store *usageStore, prices *priceManager, monitor *quotaMonitor) (cycleReportResponse, error) {
 	if store == nil || prices == nil {
-		return cycleReportResponse{}, fmt.Errorf("插件尚未初始化")
+		return cycleReportResponse{}, fmt.Errorf("plugin is not initialized yet")
 	}
 	if err := store.flush(ctx); err != nil {
 		return cycleReportResponse{}, err
@@ -83,7 +83,7 @@ func buildCycleReport(ctx context.Context, query url.Values, cfg pluginConfig, s
 	response := cycleReportResponse{
 		GeneratedAt: now, Currency: currencyInfo{USDToCNY: cfg.USDToCNY, USD: "USD", CNY: "CNY"},
 		EstimateBasis: "current_price_book", RetentionDays: cfg.RetentionDays, Timezone: cfg.Timezone, Monitor: monitor.snapshotStatus(),
-		BillingDisclaimer: "周期金额按当前模型价格与固定汇率计算，仅代表等效 API 成本；周期用量回看范围受 retention_days 逐请求保留期限约束。",
+		BillingDisclaimer: "Cycle amounts use current model prices and a fixed exchange rate and represent equivalent API cost only; cycle usage lookback is limited by the per-request retention_days setting.",
 	}
 	authFilter := strings.TrimSpace(query.Get("auth_id"))
 	accounts := make(map[string]*accountCycleStats)
@@ -342,7 +342,7 @@ func applyQuotaStatus(account *accountCycleStats, monitor quotaMonitorStatus, us
 	estimatedCNY := estimatedUSD * usdToCNY
 	account.EstimatedQuotaUSD = &estimatedUSD
 	account.EstimatedQuotaCNY = &estimatedCNY
-	account.QuotaEstimateBasis = "当前周期等效成本 ÷ 主额度已使用百分比；仅为估算"
+	account.QuotaEstimateBasis = "Current cycle equivalent cost ÷ primary quota percent used; estimate only"
 }
 
 func cycleAccountForEvent(event usageEvent, byAuthID, byAuthIndex, byName map[string]*accountCycleStats) *accountCycleStats {

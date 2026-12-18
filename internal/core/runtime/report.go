@@ -107,7 +107,7 @@ type missingPriceStats struct {
 
 func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store *usageStore, prices *priceManager, monitors ...*quotaMonitor) (reportResponse, error) {
 	if store == nil || prices == nil {
-		return reportResponse{}, fmt.Errorf("插件尚未初始化")
+		return reportResponse{}, fmt.Errorf("plugin is not initialized yet")
 	}
 	location, err := time.LoadLocation(cfg.Timezone)
 	if err != nil {
@@ -123,7 +123,7 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 		Range:             reportWindow,
 		Currency:          currencyInfo{USDToCNY: cfg.USDToCNY, USD: "USD", CNY: "CNY"},
 		EstimateBasis:     "current_price_book",
-		BillingDisclaimer: "金额是按当前模型价格与固定汇率计算的等效 API 成本估算，不代表 OAuth/订阅账号的实际账单。Reasoning Token 通常已包含在 Output Token 中，不重复计费。",
+		BillingDisclaimer: "Amounts are equivalent API cost estimates based on current model prices and a fixed exchange rate; they are not actual OAuth/subscription bills. Reasoning tokens are usually included in output tokens and are not billed twice.",
 		Pricing:           prices.status(),
 	}
 	accounts := make(map[string]*accountStats)
@@ -293,17 +293,17 @@ func parseReportRange(query url.Values, location *time.Location, now time.Time) 
 	if rawTo := strings.TrimSpace(query.Get("to")); rawTo != "" {
 		parsed, err := time.Parse(time.RFC3339, rawTo)
 		if err != nil {
-			return reportRange{}, fmt.Errorf("to 必须是 RFC3339 时间")
+			return reportRange{}, fmt.Errorf("to must be an RFC3339 time")
 		}
 		to = parsed.UTC()
 	}
 	if rawFrom := strings.TrimSpace(query.Get("from")); rawFrom != "" {
 		from, err := time.Parse(time.RFC3339, rawFrom)
 		if err != nil {
-			return reportRange{}, fmt.Errorf("from 必须是 RFC3339 时间")
+			return reportRange{}, fmt.Errorf("from must be an RFC3339 time")
 		}
 		if !from.Before(to) {
-			return reportRange{}, fmt.Errorf("from 必须早于 to")
+			return reportRange{}, fmt.Errorf("from must be earlier than to")
 		}
 		return reportRange{Name: "custom", From: from.UTC(), To: to}, nil
 	}
@@ -325,7 +325,7 @@ func parseReportRange(query url.Values, location *time.Location, now time.Time) 
 	case "all":
 		window.From = time.Time{}
 	default:
-		return reportRange{}, fmt.Errorf("range 仅支持 24h、7d、30d、month 或 all")
+		return reportRange{}, fmt.Errorf("range must be 24h, 7d, 30d, month, or all")
 	}
 	return window, nil
 }
@@ -426,7 +426,7 @@ func usageAccountKey(event usageEvent) string {
 	if value := strings.TrimSpace(event.AuthIndex); value != "" {
 		return value
 	}
-	return "（无认证文件）"
+	return "(no auth file)"
 }
 
 func displayModel(event usageEvent) string {
@@ -436,12 +436,12 @@ func displayModel(event usageEvent) string {
 	if value := strings.TrimSpace(event.Alias); value != "" {
 		return value
 	}
-	return "（未标记模型）"
+	return "(unlabeled model)"
 }
 
 func valueOrUnknown(value string) string {
 	if strings.TrimSpace(value) == "" {
-		return "（未知）"
+		return "(unknown)"
 	}
 	return value
 }

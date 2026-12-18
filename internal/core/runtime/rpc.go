@@ -21,11 +21,11 @@ func dispatch(method string, raw []byte) ([]byte, error) {
 		var request lifecycleRequest
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &request); err != nil {
-				return nil, fmt.Errorf("解析插件生命周期请求失败: %w", err)
+				return nil, fmt.Errorf("failed to parse plugin lifecycle request: %w", err)
 			}
 		}
 		if request.SchemaVersion < 1 {
-			return nil, fmt.Errorf("CPA 插件 JSON schema 版本 %d 不受支持", request.SchemaVersion)
+			return nil, fmt.Errorf("CPA plugin JSON schema version %d is not supported", request.SchemaVersion)
 		}
 		if err := globalRuntime.configure(request.ConfigYAML); err != nil {
 			return nil, err
@@ -34,20 +34,20 @@ func dispatch(method string, raw []byte) ([]byte, error) {
 	case methodUsageHandle:
 		var record usageRecord
 		if err := json.Unmarshal(raw, &record); err != nil {
-			return nil, fmt.Errorf("解析用量记录失败: %w", err)
+			return nil, fmt.Errorf("failed to parse usage record: %w", err)
 		}
 		globalRuntime.handleUsage(record)
 		return marshalOK(struct{}{})
 	case methodManagementRegister:
 		var request managementRegistrationRequest
 		if err := json.Unmarshal(raw, &request); err != nil {
-			return nil, fmt.Errorf("解析管理路由注册请求失败: %w", err)
+			return nil, fmt.Errorf("failed to parse management route registration request: %w", err)
 		}
 		return marshalOK(globalRuntime.registerManagement(request))
 	case methodManagementHandle:
 		var request managementRequest
 		if err := json.Unmarshal(raw, &request); err != nil {
-			return nil, fmt.Errorf("解析管理请求失败: %w", err)
+			return nil, fmt.Errorf("failed to parse management request: %w", err)
 		}
 		return marshalOK(globalRuntime.handleManagement(request))
 	default:
@@ -75,17 +75,17 @@ func pluginRegistration() registration {
 			GitHubRepository: "https://github.com/jurten/CPAUsageStatistics",
 			Logo:             "",
 			ConfigFields: []configField{
-				{Name: "data_file", Type: "string", Description: "BoltDB 用量数据库路径；相对路径以 CPA 工作目录为基准。"},
-				{Name: "retention_days", Type: "integer", Description: "逐请求用量保留天数，范围 0–3650；0 表示永久保留。"},
-				{Name: "queue_size", Type: "integer", Description: "异步写入队列容量，范围 128–1000000。"},
-				{Name: "flush_interval_seconds", Type: "integer", Description: "批量落盘间隔秒数，范围 1–60。"},
-				{Name: "include_non_generation", Type: "boolean", Description: "是否统计 generate=false 的 Token 计数类请求。"},
-				{Name: "cycle_tracking_enabled", Type: "boolean", Description: "是否自动观测 Codex 官方额度窗口，并在官方或提前重置后开启新统计周期。"},
-				{Name: "quota_poll_interval_seconds", Type: "integer", Description: "Codex 额度观测间隔秒数，范围 30–86400（最长 1 Day）；越短越接近主动重置时刻。"},
-				{Name: "usd_to_cny", Type: "number", Description: "美元换算人民币的固定汇率，必须大于 0。"},
-				{Name: "timezone", Type: "string", Description: "报表使用的 IANA 时区，例如 Asia/Shanghai。"},
-				{Name: "pricing", Type: "object", Description: "models.dev 价格同步、缓存、超时及手工价格覆盖配置。"},
-				{Name: "provider_aliases", Type: "object", Description: "CPA Provider 名到价格目录 Provider 名的附加映射。"},
+				{Name: "data_file", Type: "string", Description: "BoltDB usage database path; relative paths are resolved from the CPA working directory."},
+				{Name: "retention_days", Type: "integer", Description: "Days to keep per-request usage, 0–3650; 0 keeps it forever."},
+				{Name: "queue_size", Type: "integer", Description: "Async write queue capacity, 128–1000000."},
+				{Name: "flush_interval_seconds", Type: "integer", Description: "Batch flush interval in seconds, 1–60."},
+				{Name: "include_non_generation", Type: "boolean", Description: "Whether to count generate=false token-counting requests."},
+				{Name: "cycle_tracking_enabled", Type: "boolean", Description: "Whether to observe official Codex quota windows automatically and start a new cycle after a scheduled or early reset."},
+				{Name: "quota_poll_interval_seconds", Type: "integer", Description: "Codex quota polling interval in seconds, 30–86400 (max 1 day); shorter intervals detect early resets more precisely."},
+				{Name: "usd_to_cny", Type: "number", Description: "Fixed USD-to-CNY exchange rate; must be greater than 0."},
+				{Name: "timezone", Type: "string", Description: "IANA time zone for reports, e.g. Asia/Shanghai."},
+				{Name: "pricing", Type: "object", Description: "models.dev price sync, cache, timeout, and manual price override settings."},
+				{Name: "provider_aliases", Type: "object", Description: "Extra mapping from CPA provider names to price catalog provider names."},
 			},
 		},
 		Capabilities: registrationCapabilities{
