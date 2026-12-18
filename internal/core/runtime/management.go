@@ -22,7 +22,7 @@ func (r *pluginRuntime) registerManagement(request managementRegistrationRequest
 		Routes: []managementRoute{
 			{Method: http.MethodGet, Path: base + "/summary", Description: "Get the unified account usage view, status, tokens, and equivalent USD/CNY cost."},
 			{Method: http.MethodGet, Path: base + "/cycles", Description: "Get current and full historical cycles in the unified account view."},
-			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "Observe Codex quotas now and detect cycle resets; pass auth_id to check a single auth file."},
+			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "Observe Codex and Claude quotas now and detect cycle resets; pass auth_id to check a single auth file."},
 			{Method: http.MethodGet, Path: base + "/health", Description: "Get persistence and price sync status."},
 			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "Sync model prices now from the configured HTTPS source."},
 		},

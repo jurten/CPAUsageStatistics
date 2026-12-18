@@ -51,20 +51,24 @@ func sampleCycles() map[string]any {
 			"total_tokens": input + output, "total_usd": usd, "total_cny": usd * 7.2, "price_coverage": 1.0,
 		}
 	}
-	account := func(authID, email, plan, status string, offset time.Duration, seed int64, usdSeed float64) map[string]any {
+	account := func(provider, authID, email, plan, status string, offset time.Duration, seed int64, usdSeed float64) map[string]any {
 		activeStart := now.Add(-85*time.Minute - offset)
 		previousStart := now.Add(-6*time.Hour - offset)
 		baselineStart := now.Add(-30*time.Hour - offset)
 		fiveHourAmount := 6.2741 + usdSeed
 		weeklyAmount := 54.0368 + usdSeed*2
+		windowIDs := []string{"primary", "secondary"}
+		if provider == "claude" {
+			windowIDs = []string{"five_hour", "seven_day"}
+		}
 		fiveHourUsed := 18.5 + float64(seed)
 		weeklyUsed := 42.0 + float64(seed)
 		return map[string]any{
-			"auth_id": authID, "auth_name": authID, "display_email": email, "display_plan": plan, "provider": "codex", "status": status,
-			"used_percent": fiveHourUsed, "estimated_quota_usd": fiveHourAmount / (fiveHourUsed / 100), "estimated_quota_cny": (fiveHourAmount / (fiveHourUsed / 100)) * 7.2, "quota_source_window": "codex.primary", "quota_estimate_basis": "Current cycle equivalent cost ÷ primary quota percent used; estimate only",
+			"auth_id": authID, "auth_name": authID, "display_email": email, "display_plan": plan, "provider": provider, "status": status,
+			"used_percent": fiveHourUsed, "estimated_quota_usd": fiveHourAmount / (fiveHourUsed / 100), "estimated_quota_cny": (fiveHourAmount / (fiveHourUsed / 100)) * 7.2, "quota_source_window": provider + "." + windowIDs[0], "quota_estimate_basis": "Current cycle equivalent cost ÷ primary quota percent used; estimate only",
 			"quota_windows": []any{
-				map[string]any{"id": "codex.primary", "label": "5h", "used_percent": fiveHourUsed, "equivalent_usd": fiveHourAmount, "equivalent_cny": fiveHourAmount * 7.2, "estimated_quota_usd": fiveHourAmount / (fiveHourUsed / 100), "estimated_quota_cny": (fiveHourAmount / (fiveHourUsed / 100)) * 7.2, "window_seconds": 18000, "reset_at": now.Add(3 * time.Hour)},
-				map[string]any{"id": "codex.secondary", "label": "Weekly", "used_percent": weeklyUsed, "equivalent_usd": weeklyAmount, "equivalent_cny": weeklyAmount * 7.2, "estimated_quota_usd": weeklyAmount / (weeklyUsed / 100), "estimated_quota_cny": (weeklyAmount / (weeklyUsed / 100)) * 7.2, "window_seconds": 604800, "reset_at": now.Add(4 * 24 * time.Hour)},
+				map[string]any{"id": provider + "." + windowIDs[0], "label": "5h", "used_percent": fiveHourUsed, "equivalent_usd": fiveHourAmount, "equivalent_cny": fiveHourAmount * 7.2, "estimated_quota_usd": fiveHourAmount / (fiveHourUsed / 100), "estimated_quota_cny": (fiveHourAmount / (fiveHourUsed / 100)) * 7.2, "window_seconds": 18000, "reset_at": now.Add(3 * time.Hour)},
+				map[string]any{"id": provider + "." + windowIDs[1], "label": "Weekly", "used_percent": weeklyUsed, "equivalent_usd": weeklyAmount, "equivalent_cny": weeklyAmount * 7.2, "estimated_quota_usd": weeklyAmount / (weeklyUsed / 100), "estimated_quota_cny": (weeklyAmount / (weeklyUsed / 100)) * 7.2, "window_seconds": 604800, "reset_at": now.Add(4 * 24 * time.Hour)},
 			},
 			"cycles": []any{
 				map[string]any{"id": authID + "-active", "started_at": activeStart, "duration_seconds": int64(now.Sub(activeStart) / time.Second), "started_by": "early_reset_observed", "status": "active", "usage": usage(37+seed, 8_450_312+seed*120_000, 801_995+seed*9_000, 6_403_102+seed*95_000, 6.2741+usdSeed)},
@@ -78,13 +82,14 @@ func sampleCycles() map[string]any {
 		"currency":     map[string]any{"usd_to_cny": 7.2, "usd": "USD", "cny": "CNY"},
 		"timezone":     "Asia/Shanghai",
 		"monitor": map[string]any{
-			"enabled": true, "provider": "codex", "poll_interval_seconds": 60,
-			"last_poll_at": now.Add(-20 * time.Second), "last_success_at": now.Add(-20 * time.Second), "accounts_observed": 3,
+			"enabled": true, "provider": "codex,claude", "poll_interval_seconds": 60,
+			"last_poll_at": now.Add(-20 * time.Second), "last_success_at": now.Add(-20 * time.Second), "accounts_observed": 4,
 		},
 		"accounts": []any{
-			account("codex-2f4ea6e8-demo1@example.com-plus.json", "demo1@example.com", "Plus", "enabled", 0, 0, 0),
-			account("codex-7a4db193-demo2@example.com-plus.json", "demo2@example.com", "Plus", "disabled", 17*time.Minute, 3, 1.4),
-			account("codex-9c0ef527-demo3@example.com-plus.json", "demo3@example.com", "Plus", "deleted", 31*time.Minute, 6, 2.8),
+			account("codex", "codex-2f4ea6e8-demo1@example.com-plus.json", "demo1@example.com", "Plus", "enabled", 0, 0, 0),
+			account("codex", "codex-7a4db193-demo2@example.com-plus.json", "demo2@example.com", "Plus", "disabled", 17*time.Minute, 3, 1.4),
+			account("codex", "codex-9c0ef527-demo3@example.com-plus.json", "demo3@example.com", "Plus", "deleted", 31*time.Minute, 6, 2.8),
+			account("claude", "claude-demo4@example.com.json", "demo4@example.com", "Max", "enabled", 9*time.Minute, 2, 0.9),
 		},
 	}
 }

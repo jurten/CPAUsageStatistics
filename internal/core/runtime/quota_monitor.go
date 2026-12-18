@@ -16,6 +16,7 @@ import (
 	"time"
 )
 
+const claudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
 const codexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
 
 const (
@@ -77,7 +78,7 @@ type quotaAccountStatus struct {
 	Error          string              `json:"error,omitempty"`
 }
 
-// quotaWindowStatus is the live, read-only snapshot of one independent Codex
+// quotaWindowStatus is the live, read-only snapshot of one independent provider
 // quota window. The legacy top-level fields above remain populated from the
 // primary window for older dashboard clients.
 type quotaWindowStatus struct {
@@ -104,7 +105,7 @@ func newQuotaMonitor(cfg pluginConfig, store *usageStore, client hostRPCClient) 
 	interval := time.Duration(cfg.QuotaPollIntervalSec) * time.Second
 	monitor := &quotaMonitor{
 		client: client, store: store, pollInterval: interval, stop: make(chan struct{}), done: make(chan struct{}),
-		status: quotaMonitorStatus{Enabled: cfg.CycleTrackingEnabled, Provider: "codex", PollIntervalSeconds: cfg.QuotaPollIntervalSec},
+		status: quotaMonitorStatus{Enabled: cfg.CycleTrackingEnabled, Provider: "codex,claude", PollIntervalSeconds: cfg.QuotaPollIntervalSec},
 	}
 	if cfg.CycleTrackingEnabled {
 		go monitor.loop()
@@ -152,10 +153,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 		for _, key := range quotaStatusKeys(identity) {
 			known[key] = struct{}{}
 		}
-		provider := strings.ToLower(strings.TrimSpace(auth.Provider))
-		if provider == "" {
-			provider = strings.ToLower(strings.TrimSpace(auth.Type))
-		}
+		provider := identity.Provider
 		if auth.RuntimeOnly {
 			continue
 		}
@@ -175,13 +173,13 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 			pollErrors = append(pollErrors, errors.New(accountStatus.Error))
 			continue
 		}
-		if provider != "codex" {
+		if provider != "codex" && provider != "claude" {
 			accountStatus.Status = "enabled"
-			accountStatus.StatusReason = "This auth file type does not support Codex quota checks yet"
+			accountStatus.StatusReason = "This auth file type does not support quota checks yet"
 			m.updateAccountStatus(accountStatus)
 			continue
 		}
-		account, snapshot, err := m.fetchCodexSnapshot(auth, hostCallbackID, now)
+		account, snapshot, err := m.fetchQuotaSnapshot(auth, identity, hostCallbackID, now)
 		if err != nil {
 			accountStatus.Error = "quota lookup failed"
 			m.updateAccountStatus(accountStatus)
@@ -216,7 +214,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 
 // syncAuthStatuses refreshes only the CPA authentication-file inventory. It is
 // intentionally separate from quota polling so disabled cycle tracking can
-// still expose enabled/disabled/deleted tabs without making Codex requests.
+// still expose enabled/disabled/deleted tabs without making quota requests.
 func (m *quotaMonitor) syncAuthStatuses(now time.Time) error {
 	if m == nil || m.client == nil {
 		return errors.New("quota cycle monitor is not initialized yet")
@@ -436,7 +434,7 @@ func quotaWindowLabel(seconds int64) string {
 
 func quotaWindowSourcePriority(id string) (int, bool) {
 	switch {
-	case strings.HasPrefix(id, "codex."):
+	case strings.HasPrefix(id, "codex."), strings.HasPrefix(id, "claude."):
 		return 0, true
 	case strings.HasPrefix(id, "additional-"):
 		return 1, true
@@ -510,7 +508,7 @@ func quotaStatusMatches(left, right quotaAccountStatus) bool {
 	return false
 }
 
-func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID string, now time.Time) (quotaAccount, quotaSnapshot, error) {
+func (m *quotaMonitor) fetchQuotaSnapshot(auth hostAuthFileEntry, identity quotaAccountStatus, hostCallbackID string, now time.Time) (quotaAccount, quotaSnapshot, error) {
 	var authFile hostAuthGetResponse
 	if err := m.client.Call(methodHostAuthGet, map[string]any{"auth_index": auth.AuthIndex}, &authFile); err != nil {
 		return quotaAccount{}, quotaSnapshot{}, err
@@ -526,26 +524,37 @@ func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID
 	if accessToken == "" {
 		return quotaAccount{}, quotaSnapshot{}, errors.New("auth file is missing access_token")
 	}
-	accountID := nestedString(document, "account_id")
-	if accountID == "" {
-		accountID = nestedString(document, "token_data", "account_id")
-	}
-	if accountID == "" {
-		accountID = accountIDFromJWT(nestedString(document, "id_token"))
-	}
-	headers := http.Header{
-		"Authorization": {"Bearer " + accessToken},
-		"Accept":        {"application/json"},
-		"Content-Type":  {"application/json"},
-		"User-Agent":    {"codex_cli_rs/0.76.0 (Debian 13.0.0; x86_64) WindowsTerminal"},
-	}
-	if accountID != "" {
-		headers.Set("Chatgpt-Account-Id", accountID)
+	headers := http.Header{"Authorization": {"Bearer " + accessToken}, "Accept": {"application/json"}}
+	var endpoint string
+	var parse func([]byte, time.Time) (quotaSnapshot, error)
+	switch identity.Provider {
+	case "claude":
+		if authFile.AuthIndex != auth.AuthIndex || (auth.Name != "" && authFile.Name != auth.Name) || nestedString(document, "type") != "claude" {
+			return quotaAccount{}, quotaSnapshot{}, errors.New("Claude auth identity mismatch")
+		}
+		endpoint, parse = claudeUsageURL, parseClaudeQuotaSnapshot
+		headers.Set("Anthropic-Beta", "oauth-2025-04-20")
+	case "codex":
+		endpoint, parse = codexUsageURL, parseCodexQuotaSnapshot
+		accountID := nestedString(document, "account_id")
+		if accountID == "" {
+			accountID = nestedString(document, "token_data", "account_id")
+		}
+		if accountID == "" {
+			accountID = accountIDFromJWT(nestedString(document, "id_token"))
+		}
+		headers.Set("Content-Type", "application/json")
+		headers.Set("User-Agent", "codex_cli_rs/0.76.0 (Debian 13.0.0; x86_64) WindowsTerminal")
+		if accountID != "" {
+			headers.Set("Chatgpt-Account-Id", accountID)
+		}
+	default:
+		return quotaAccount{}, quotaSnapshot{}, errors.New("unsupported quota provider")
 	}
 	request := map[string]any{
 		"host_callback_id": hostCallbackID,
 		"method":           http.MethodGet,
-		"url":              codexUsageURL,
+		"url":              endpoint,
 		"headers":          headers,
 	}
 	var response hostHTTPResponse
@@ -553,14 +562,13 @@ func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID
 		return quotaAccount{}, quotaSnapshot{}, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("Codex quota endpoint returned HTTP %d", response.StatusCode)
+		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("%s quota endpoint returned HTTP %d", identity.Provider, response.StatusCode)
 	}
-	snapshot, err := parseCodexQuotaSnapshot(response.Body, now)
+	snapshot, err := parse(response.Body, now)
 	if err != nil {
 		return quotaAccount{}, quotaSnapshot{}, err
 	}
-	identity := m.store.quotaAccountStatusFromAuth(auth, now)
-	account := quotaAccount{AuthID: identity.AuthID, AuthIndex: identity.AuthIndex, Provider: "codex"}
+	account := quotaAccount{AuthID: identity.AuthID, AuthIndex: identity.AuthIndex, Provider: identity.Provider}
 	return account, snapshot, nil
 }
 
@@ -583,7 +591,7 @@ func (m *quotaMonitor) updateStatus(now time.Time, observed int, err error) {
 
 func (m *quotaMonitor) snapshotStatus() quotaMonitorStatus {
 	if m == nil {
-		return quotaMonitorStatus{Provider: "codex"}
+		return quotaMonitorStatus{Provider: "codex,claude"}
 	}
 	m.statusMu.RLock()
 	defer m.statusMu.RUnlock()

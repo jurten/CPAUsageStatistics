@@ -11,7 +11,7 @@ const (
 	PluginID          = "cpa-usage-statistics"
 	PluginName        = "CPA Usage Statistics"
 	PluginVersion     = "0.6.3-jurten.1"
-	PluginDescription = "Shows auth file status, Codex 5-hour and weekly quotas, tokens, and equivalent API cost in USD/CNY."
+	PluginDescription = "Shows auth file status, Codex and Claude 5-hour and weekly quotas, tokens, and equivalent API cost in USD/CNY."
 	ABIVersion        = 1
 	SchemaVersion     = 1
 )
