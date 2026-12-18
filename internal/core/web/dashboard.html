@@ -947,7 +947,7 @@
         if (!accounts.length) {
           const empty = document.createElement('div');
           empty.className = 'empty';
-          empty.textContent = monitor.last_error ? 'No cycle data yet: ' + monitor.last_error : 'No cycle data yet; Codex quotas are observed automatically in the background per config';
+          empty.textContent = monitor.last_error ? 'No cycle data yet: ' + monitor.last_error : 'No cycle data yet; Codex and Claude quotas are observed automatically in the background per config';
           root.appendChild(empty);
           return;
         }

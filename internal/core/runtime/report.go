@@ -201,7 +201,7 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 				if email == "" {
 					email, plan = parseAuthDisplay(status.AuthName)
 				}
-				account = &accountStats{AuthID: status.AuthID, AuthIndex: status.AuthIndex, AuthType: "codex", DisplayEmail: email, DisplayPlan: plan, Status: status.Status}
+				account = &accountStats{AuthID: status.AuthID, AuthIndex: status.AuthIndex, AuthType: status.Provider, DisplayEmail: email, DisplayPlan: plan, Status: status.Status}
 				accounts[account.AuthID] = account
 			}
 			if status.Status != "" {

@@ -64,6 +64,15 @@ func (s *usageStore) recordQuotaObservation(ctx context.Context, account quotaAc
 		return s.saveQuotaState(persistedQuotaState{Account: account, Snapshot: snapshot})
 	}
 	boundaries := detectQuotaResetBoundaries(previous.Snapshot, snapshot, pollInterval)
+	// Claude may omit an idle window until the next request. Keep its last
+	// reset for comparison only, never as a live reading in the report.
+	if account.Provider == "claude" {
+		for _, prior := range previous.Snapshot.Windows {
+			if len(snapshot.Windows) == 1 && snapshot.Windows[0].ID != prior.ID {
+				snapshot.Windows = append(snapshot.Windows, prior)
+			}
+		}
+	}
 	if len(boundaries) > 0 {
 		if err = s.applyResetBoundaries(account, previous.Snapshot.ObservedAt, boundaries, pollInterval); err != nil {
 			return err
