@@ -35,14 +35,14 @@ type usageCycleRecord = domain.UsageCycle
 
 func (s *usageStore) recordQuotaObservation(ctx context.Context, account quotaAccount, snapshot quotaSnapshot, pollInterval time.Duration) error {
 	if s == nil {
-		return errors.New("用量数据库未初始化")
+		return errors.New("usage database is not initialized")
 	}
 	account.AuthID = strings.TrimSpace(account.AuthID)
 	if account.AuthID == "" {
 		account.AuthID = strings.TrimSpace(account.Name)
 	}
 	if account.AuthID == "" {
-		return errors.New("额度观测缺少认证文件标识")
+		return errors.New("quota observation is missing an auth file ID")
 	}
 	snapshot.ObservedAt = snapshot.ObservedAt.UTC()
 	if snapshot.ObservedAt.IsZero() {
@@ -165,7 +165,7 @@ func (s *usageStore) putCycle(cycle *usageCycleRecord) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket(usageCyclesBucket)
 		if bucket == nil {
-			return errors.New("用量周期 bucket 不存在")
+			return errors.New("usage cycle bucket does not exist")
 		}
 		var key []byte
 		if cycle.ID == "" {
@@ -214,7 +214,7 @@ func (s *usageStore) saveQuotaState(state persistedQuotaState) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket(quotaStatesBucket)
 		if bucket == nil {
-			return errors.New("额度快照 bucket 不存在")
+			return errors.New("quota snapshot bucket does not exist")
 		}
 		return bucket.Put([]byte(state.Account.AuthID), value)
 	})

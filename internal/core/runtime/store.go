@@ -62,11 +62,11 @@ type storeStatus struct {
 
 func openUsageStore(cfg pluginConfig) (*usageStore, error) {
 	if err := os.MkdirAll(filepath.Dir(cfg.DataFile), 0o755); err != nil {
-		return nil, fmt.Errorf("创建用量数据目录失败: %w", err)
+		return nil, fmt.Errorf("failed to create usage data directory: %w", err)
 	}
 	db, err := bolt.Open(cfg.DataFile, 0o600, &bolt.Options{Timeout: 2 * time.Second})
 	if err != nil {
-		return nil, fmt.Errorf("打开用量数据库失败: %w", err)
+		return nil, fmt.Errorf("failed to open usage database: %w", err)
 	}
 	var salt [32]byte
 	if err = db.Update(func(tx *bolt.Tx) error {
@@ -100,7 +100,7 @@ func openUsageStore(cfg pluginConfig) (*usageStore, error) {
 		return nil
 	}); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("初始化用量数据库失败: %w", err)
+		return nil, fmt.Errorf("failed to initialize usage database: %w", err)
 	}
 	store := &usageStore{
 		salt:          salt,
@@ -180,7 +180,7 @@ func (s *usageStore) enqueue(event usageEvent) bool {
 		return true
 	default:
 		s.dropped.Add(1)
-		s.setError("用量写入队列已满，记录被丢弃")
+		s.setError("usage write queue is full; record dropped")
 		return false
 	}
 }
@@ -256,7 +256,7 @@ func (s *usageStore) persistBatch(events []usageEvent) error {
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket(usageEventsBucket)
 		if bucket == nil {
-			return errors.New("用量数据 bucket 不存在")
+			return errors.New("usage data bucket does not exist")
 		}
 		for _, event := range events {
 			sequence, err := bucket.NextSequence()
@@ -275,7 +275,7 @@ func (s *usageStore) persistBatch(events []usageEvent) error {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("批量写入用量失败: %w", err)
+		return fmt.Errorf("failed to batch write usage: %w", err)
 	}
 	s.written.Add(uint64(len(events)))
 	s.lastWriteUnix.Store(time.Now().UTC().UnixNano())
@@ -297,13 +297,13 @@ func seekKey(at time.Time) []byte {
 
 func (s *usageStore) flush(ctx context.Context) error {
 	if s == nil {
-		return errors.New("用量数据库未初始化")
+		return errors.New("usage database is not initialized")
 	}
 	reply := make(chan error, 1)
 	select {
 	case s.flushRequests <- reply:
 	case <-s.stop:
-		return errors.New("用量数据库已关闭")
+		return errors.New("usage database is closed")
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -317,7 +317,7 @@ func (s *usageStore) flush(ctx context.Context) error {
 
 func (s *usageStore) query(ctx context.Context, from, to time.Time, visit func(usageEvent) error) error {
 	if s == nil {
-		return errors.New("用量数据库未初始化")
+		return errors.New("usage database is not initialized")
 	}
 	if err := s.flush(ctx); err != nil {
 		return err
