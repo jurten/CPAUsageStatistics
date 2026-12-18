@@ -403,10 +403,11 @@
       function decodeStoredValue(raw) {
         if (!raw) return null;
         let value = raw;
-        if (value.startsWith('enc::v1::')) {
+        const legacy = value.startsWith('enc::v1::');
+        if (legacy || value.startsWith('enc::v2::')) {
           try {
             const encrypted = Uint8Array.from(atob(value.slice(9)), char => char.charCodeAt(0));
-            const key = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' + location.host + '|' + navigator.userAgent);
+            const key = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' + location.host + (legacy ? '|' + navigator.userAgent : ''));
             const decoded = new Uint8Array(encrypted.length);
             for (let index = 0; index < encrypted.length; index += 1) decoded[index] = encrypted[index] ^ key[index % key.length];
             value = new TextDecoder().decode(decoded);
