@@ -82,7 +82,7 @@ type UsageEvent struct {
 	AuthID              string        `json:"auth_id,omitempty"`
 	AuthIndex           string        `json:"auth_index,omitempty"`
 	AuthType            string        `json:"auth_type,omitempty"`
-	Source              string        `json:"source,omitempty"`
+	TraceID             string        `json:"trace_id,omitempty"`
 	ReasoningEffort     string        `json:"reasoning_effort,omitempty"`
 	ServiceTier         string        `json:"service_tier,omitempty"`
 	Generate            bool          `json:"generate"`

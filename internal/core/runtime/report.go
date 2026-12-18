@@ -37,6 +37,10 @@ type currencyInfo struct {
 }
 
 type usageTotals struct {
+	Attempts            int64 `json:"upstream_attempts"`
+	FailedAttempts      int64 `json:"failed_attempts"`
+	Uncorrelated        int64 `json:"uncorrelated_attempts"`
+	traces              map[string]traceState
 	Requests            int64   `json:"requests"`
 	FailedRequests      int64   `json:"failed_requests"`
 	PricedRequests      int64   `json:"priced_requests"`
@@ -86,6 +90,7 @@ type modelStats struct {
 }
 
 type seriesPoint struct {
+	Attempts int64   `json:"upstream_attempts"`
 	Date     string  `json:"date"`
 	Requests int64   `json:"requests"`
 	Tokens   int64   `json:"tokens"`
@@ -131,7 +136,7 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 			return nil
 		}
 		estimate := estimateCost(event, prices)
-		addUsage(&response.Totals, event, estimate, cfg.USDToCNY)
+		newRequest := addUsage(&response.Totals, event, estimate, cfg.USDToCNY)
 		account := accounts[accountKey]
 		if account == nil {
 			displayEmail, displayPlan := parseAuthDisplay(accountKey)
@@ -154,14 +159,17 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 			model = &modelStats{Provider: valueOrUnknown(event.Provider), Model: displayModel(event)}
 			models[modelKey] = model
 		}
-		addUsage(&model.Usage, event, estimate, cfg.USDToCNY)
+		newModelRequest := addUsage(&model.Usage, event, estimate, cfg.USDToCNY)
 		date := event.RequestedAt.In(location).Format("2006-01-02")
 		point := series[date]
 		if point == nil {
 			point = &seriesPoint{Date: date}
 			series[date] = point
 		}
-		point.Requests++
+		point.Attempts++
+		if newRequest {
+			point.Requests++
+		}
 		point.Tokens = saturatingAddInt64(point.Tokens, event.TotalTokens)
 		point.USD += estimate.TotalUSD
 		point.CNY = point.USD * cfg.USDToCNY
@@ -172,7 +180,9 @@ func buildReport(ctx context.Context, query url.Values, cfg pluginConfig, store 
 				item = &missingPriceStats{Provider: valueOrUnknown(event.Provider), Model: displayModel(event)}
 				missing[key] = item
 			}
-			item.Requests++
+			if newModelRequest {
+				item.Requests++
+			}
 			item.Tokens = saturatingAddInt64(item.Tokens, event.TotalTokens)
 		}
 		return nil
@@ -320,10 +330,50 @@ func parseReportRange(query url.Values, location *time.Location, now time.Time) 
 	return window, nil
 }
 
-func addUsage(total *usageTotals, event usageEvent, estimate costEstimate, usdToCNY float64) {
-	total.Requests++
+type traceState struct {
+	last   time.Time
+	failed bool
+	priced bool
+}
+
+func addUsage(total *usageTotals, event usageEvent, estimate costEstimate, usdToCNY float64) bool {
+	total.Attempts++
 	if event.Failed {
-		total.FailedRequests++
+		total.FailedAttempts++
+	}
+	state, seen := total.traces[event.TraceID]
+	if event.TraceID == "" {
+		total.Uncorrelated++
+	}
+	newRequest := !seen || event.RequestedAt.Sub(state.last) > 10*time.Minute
+	if newRequest {
+		total.Requests++
+		state.failed = event.Failed
+		if state.failed {
+			total.FailedRequests++
+		}
+	} else if state.failed && !event.Failed {
+		state.failed = false
+		total.FailedRequests--
+	}
+	if newRequest {
+		state.priced = estimate.Priced
+		if state.priced {
+			total.PricedRequests++
+		} else {
+			total.UnpricedRequests++
+		}
+	} else if state.priced && !estimate.Priced {
+		state.priced = false
+		total.PricedRequests--
+		total.UnpricedRequests++
+	}
+	if event.TraceID != "" {
+		if total.traces == nil {
+			total.traces = make(map[string]traceState)
+		}
+		state.last = event.RequestedAt
+		total.traces[event.TraceID] = state
 	}
 	total.InputTokens = saturatingAddInt64(total.InputTokens, event.InputTokens)
 	total.OutputTokens = saturatingAddInt64(total.OutputTokens, event.OutputTokens)
@@ -338,10 +388,8 @@ func addUsage(total *usageTotals, event usageEvent, estimate costEstimate, usdTo
 		total.ttftRequests++
 	}
 	if estimate.Priced {
-		total.PricedRequests++
 		total.PricedTokens = saturatingAddInt64(total.PricedTokens, event.TotalTokens)
 	} else {
-		total.UnpricedRequests++
 		total.UnpricedTokens = saturatingAddInt64(total.UnpricedTokens, event.TotalTokens)
 	}
 	total.InputUSD += estimate.InputUSD
@@ -350,16 +398,18 @@ func addUsage(total *usageTotals, event usageEvent, estimate costEstimate, usdTo
 	total.CacheCreationUSD += estimate.CacheCreationUSD
 	total.TotalUSD += estimate.TotalUSD
 	total.TotalCNY = total.TotalUSD * usdToCNY
+	return newRequest
 }
 
 func finalizeUsage(total *usageTotals) {
+	total.traces = nil
 	if total.TotalTokens > 0 {
 		total.PriceCoverage = float64(total.PricedTokens) / float64(total.TotalTokens)
 	} else if total.Requests > 0 && total.UnpricedRequests == 0 {
 		total.PriceCoverage = 1
 	}
-	if total.Requests > 0 {
-		total.AverageLatencyMS = float64(total.latencyNS) / float64(total.Requests) / float64(time.Millisecond)
+	if total.Attempts > 0 {
+		total.AverageLatencyMS = float64(total.latencyNS) / float64(total.Attempts) / float64(time.Millisecond)
 	}
 	if total.ttftRequests > 0 {
 		total.AverageTTFTMS = float64(total.ttftNS) / float64(total.ttftRequests) / float64(time.Millisecond)

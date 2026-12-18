@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+func TestMixedPricingAndReusedTrace(t *testing.T) {
+	var totals usageTotals
+	event := usageEvent{TraceID: "shared", RequestedAt: time.Now()}
+	addUsage(&totals, event, costEstimate{Priced: true}, 1)
+	addUsage(&totals, event, costEstimate{}, 1)
+	event.RequestedAt = event.RequestedAt.Add(time.Hour)
+	addUsage(&totals, event, costEstimate{Priced: true}, 1)
+	if totals.Requests != 2 || totals.PricedRequests != 1 || totals.UnpricedRequests != 1 {
+		t.Fatalf("pricing: %+v", totals)
+	}
+}
+
+func TestRequestAndAttemptAccounting(t *testing.T) {
+	var totals usageTotals
+	now := time.Now()
+	for index, trace := range []string{"a", "b", "a", "b", "", ""} {
+		addUsage(&totals, usageEvent{TraceID: trace, RequestedAt: now, Failed: index != 2, Latency: time.Second, TotalTokens: 10}, costEstimate{TotalUSD: 1}, 1)
+	}
+	finalizeUsage(&totals)
+	if totals.Requests != 4 || totals.Attempts != 6 || totals.FailedRequests != 3 || totals.FailedAttempts != 5 || totals.Uncorrelated != 2 || totals.AverageLatencyMS != 1000 || totals.TotalTokens != 60 || totals.TotalUSD != 6 {
+		t.Fatalf("unexpected totals: %+v", totals)
+	}
+}
+
 func TestBuildReportGroupsByAuthFileAndSurfacesMissingPrices(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.USDToCNY = 7.25

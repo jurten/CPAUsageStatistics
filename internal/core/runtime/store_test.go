@@ -1,11 +1,38 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	bolt "go.etcd.io/bbolt"
 )
+
+func TestRejectLegacyStore(t *testing.T) {
+	cfg := testConfig(t)
+	db, err := bolt.Open(cfg.DataFile, 0600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Update(func(tx *bolt.Tx) error {
+		_, createErr := tx.CreateBucket(usageEventsBucket)
+		return createErr
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if store, err := openUsageStore(cfg); err == nil {
+		store.close()
+		t.Fatal("opened unsanitized legacy database")
+	}
+}
 
 func TestUsageStorePersistsAndFiltersEvents(t *testing.T) {
 	cfg := testConfig(t)
@@ -42,9 +69,31 @@ func TestUsageStorePersistsAndFiltersEvents(t *testing.T) {
 }
 
 func TestEventFromUsageDoesNotPersistSensitiveFields(t *testing.T) {
-	record := usageRecord{APIKey: "secret-client-key", AuthID: "codex-user.json", RequestedAt: time.Now(), Failure: usageFailure{StatusCode: 401, Body: "upstream body with token"}, Detail: usageDetail{InputTokens: 10, OutputTokens: 5}}
-	event := eventFromUsage(record)
-	if event.AuthID != "codex-user.json" || event.FailureStatusCode != 401 {
+	cfg := testConfig(t)
+	store, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record usageRecord
+	if err = json.Unmarshal([]byte(`{"APIKey":"secret-client","Source":"secret-provider","AuthID":"secret-email","AuthIndex":"secret-index","TraceID":"secret-trace","Failure":{"StatusCode":401,"Body":"secret-body"},"Detail":{"InputTokens":10,"OutputTokens":5}}`), &record); err != nil {
+		t.Fatal(err)
+	}
+	event := store.eventFromUsage(record)
+	store.enqueue(event)
+	if err = store.flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	store.close()
+	data, err := os.ReadFile(cfg.DataFile)
+	if err != nil || bytes.Contains(data, []byte("secret-")) {
+		t.Fatal("private data persisted or database unavailable")
+	}
+	reopened, err := openUsageStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	if event.AuthID == "" || event.AuthID != reopened.pseudonym("acct", "secret-email") || event.FailureStatusCode != 401 {
 		t.Fatalf("event = %+v", event)
 	}
 	if event.TotalTokens != 15 {

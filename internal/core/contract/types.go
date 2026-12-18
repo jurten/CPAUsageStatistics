@@ -10,7 +10,7 @@ import (
 const (
 	PluginID          = "cpa-usage-statistics"
 	PluginName        = "CPA Usage Statistics"
-	PluginVersion     = "0.6.3"
+	PluginVersion     = "0.6.3-jurten.1"
 	PluginDescription = "统一展示认证文件状态、Codex 5 小时与周额度、Token 及 USD/CNY 等效 API 成本。"
 	ABIVersion        = 1
 	SchemaVersion     = 1
@@ -65,11 +65,10 @@ type UsageRecord struct {
 	ExecutorType    string
 	Model           string
 	Alias           string
-	APIKey          string
+	TraceID         string
 	AuthID          string
 	AuthIndex       string
 	AuthType        string
-	Source          string
 	ReasoningEffort string
 	ServiceTier     string
 	Generate        bool
@@ -79,12 +78,10 @@ type UsageRecord struct {
 	Failed          bool
 	Failure         UsageFailure
 	Detail          UsageDetail
-	ResponseHeaders http.Header
 }
 
 type UsageFailure struct {
 	StatusCode int
-	Body       string
 }
 
 type UsageDetail struct {

@@ -138,7 +138,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 	var authList hostAuthListResponse
 	if err := m.client.Call(methodHostAuthList, map[string]any{}, &authList); err != nil {
 		m.updateStatus(now, 0, err)
-		return err
+		return errors.New("quota inventory unavailable")
 	}
 	filter := ""
 	if len(authFilter) > 0 {
@@ -148,7 +148,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 	var pollErrors []error
 	known := make(map[string]struct{})
 	for _, auth := range authList.Files {
-		identity := quotaAccountStatusFromAuth(auth, now)
+		identity := m.store.quotaAccountStatusFromAuth(auth, now)
 		for _, key := range quotaStatusKeys(identity) {
 			known[key] = struct{}{}
 		}
@@ -172,7 +172,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 		if strings.TrimSpace(auth.AuthIndex) == "" {
 			accountStatus.Error = "认证文件缺少 auth_index，无法检测额度"
 			m.updateAccountStatus(accountStatus)
-			pollErrors = append(pollErrors, fmt.Errorf("%s: %s", valueOrUnknown(auth.Name), accountStatus.Error))
+			pollErrors = append(pollErrors, errors.New(accountStatus.Error))
 			continue
 		}
 		if provider != "codex" {
@@ -183,9 +183,9 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 		}
 		account, snapshot, err := m.fetchCodexSnapshot(auth, hostCallbackID, now)
 		if err != nil {
-			accountStatus.Error = err.Error()
+			accountStatus.Error = "quota lookup failed"
 			m.updateAccountStatus(accountStatus)
-			pollErrors = append(pollErrors, fmt.Errorf("%s: %w", valueOrUnknown(auth.Name), err))
+			pollErrors = append(pollErrors, errors.New(accountStatus.Error))
 			continue
 		}
 		accountStatus.UsedPercent, accountStatus.SourceWindow = quotaUsagePercent(snapshot)
@@ -194,9 +194,9 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 		err = m.store.recordQuotaObservation(ctx, account, snapshot, m.pollInterval)
 		cancel()
 		if err != nil {
-			accountStatus.Error = err.Error()
+			accountStatus.Error = "quota persistence failed"
 			m.updateAccountStatus(accountStatus)
-			pollErrors = append(pollErrors, fmt.Errorf("%s: %w", valueOrUnknown(auth.Name), err))
+			pollErrors = append(pollErrors, errors.New(accountStatus.Error))
 			continue
 		}
 		observed++
@@ -232,7 +232,7 @@ func (m *quotaMonitor) syncAuthStatuses(now time.Time) error {
 		if auth.RuntimeOnly {
 			continue
 		}
-		status := quotaAccountStatusFromAuth(auth, now)
+		status := m.store.quotaAccountStatusFromAuth(auth, now)
 		if auth.Disabled {
 			status.Status = "disabled"
 			status.StatusReason = "认证文件已被禁用"
@@ -253,6 +253,9 @@ func (m *quotaMonitor) syncHistoricalDeletedStatuses() {
 	}
 	historical := make(map[string]quotaAccountStatus)
 	_ = m.store.query(context.Background(), time.Time{}, time.Time{}, func(event usageEvent) error {
+		if strings.EqualFold(event.AuthType, "apikey") || strings.EqualFold(event.AuthType, "api_key") {
+			return nil
+		}
 		authID := strings.TrimSpace(event.AuthID)
 		if authID == "" {
 			authID = strings.TrimSpace(event.AuthIndex)
@@ -311,20 +314,19 @@ func (m *quotaMonitor) syncHistoricalDeletedStatuses() {
 	}
 }
 
-func quotaAccountStatusFromAuth(auth hostAuthFileEntry, now time.Time) quotaAccountStatus {
+func (s *usageStore) quotaAccountStatusFromAuth(auth hostAuthFileEntry, now time.Time) quotaAccountStatus {
 	authID := strings.TrimSpace(auth.ID)
 	name := strings.TrimSpace(auth.Name)
 	if authID == "" {
 		authID = name
 	}
-	email, plan := parseAuthDisplay(name)
 	provider := strings.ToLower(strings.TrimSpace(auth.Provider))
 	if provider == "" {
 		provider = strings.ToLower(strings.TrimSpace(auth.Type))
 	}
 	return quotaAccountStatus{
-		AuthID: authID, AuthIndex: strings.TrimSpace(auth.AuthIndex), AuthName: name,
-		Status: "enabled", DisplayEmail: email, DisplayPlan: plan, Provider: provider, LastObservedAt: timePointer(now),
+		AuthID: s.pseudonym("acct", authID), AuthIndex: s.pseudonym("idx", auth.AuthIndex),
+		Status: "enabled", Provider: provider, LastObservedAt: timePointer(now),
 	}
 }
 
@@ -557,14 +559,8 @@ func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID
 	if err != nil {
 		return quotaAccount{}, quotaSnapshot{}, err
 	}
-	name := strings.TrimSpace(auth.Name)
-	if name == "" {
-		name = strings.TrimSpace(authFile.Name)
-	}
-	account := quotaAccount{AuthID: strings.TrimSpace(auth.ID), AuthIndex: auth.AuthIndex, Name: name, Provider: "codex"}
-	if account.AuthID == "" {
-		account.AuthID = name
-	}
+	identity := m.store.quotaAccountStatusFromAuth(auth, now)
+	account := quotaAccount{AuthID: identity.AuthID, AuthIndex: identity.AuthIndex, Provider: "codex"}
 	return account, snapshot, nil
 }
 
@@ -579,7 +575,7 @@ func (m *quotaMonitor) updateStatus(now time.Time, observed int, err error) {
 		m.status.LastSuccessAt = &lastSuccessAt
 	}
 	if err != nil {
-		m.status.LastError = err.Error()
+		m.status.LastError = "quota synchronization failed"
 	} else {
 		m.status.LastError = ""
 	}

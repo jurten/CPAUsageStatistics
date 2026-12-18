@@ -1,5 +1,13 @@
 # CPA Usage Statistics
 
+## Jurten fork — CLIProxyAPI 8.1.29
+
+Use a fresh `data_file`. The fork refuses legacy databases; it does not erase credentials from old files or backups. Protect the database: it contains its own random pseudonymization salt, not encrypted data. Account IDs, indexes and trace IDs are pseudonymous and stable within that database. Source, client keys, email filenames, failure bodies and response headers are not stored as usage fields. Keep secrets out of operator-defined provider and model labels.
+
+The summary counts `requests` by parent trace within the selected range, with a new group after a ten-minute gap. Missing trace IDs count individually and increment `uncorrelated_attempts`. This is an estimate: trace collisions, long pauses and partial reporting windows can affect it. A request fails if all observed attempts fail, and counts as unpriced if any attempt lacks pricing. A cut stream can fail despite HTTP 200. Account and model counts are local to each group; do not add them to recover global request counts.
+
+`upstream_attempts`, `failed_attempts`, latency, tokens and cost include individual attempts. Daily requests use the first observed attempt. API-key credentials absent from the OAuth inventory are not treated as deleted. The upstream releases linked below do not contain these changes.
+
 CPA Usage Statistics is a native CLIProxyAPI (CPA) plugin that records token
 usage per authentication file and reports estimated API cost in USD and CNY.
 It does not change CPA Management Center itself and does not persist

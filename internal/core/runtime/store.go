@@ -2,12 +2,17 @@ package runtime
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +31,7 @@ var (
 
 type usageEvent = domain.UsageEvent
 type usageStore struct {
+	salt          [32]byte
 	path          string
 	db            *bolt.DB
 	queue         chan usageEvent
@@ -62,7 +68,30 @@ func openUsageStore(cfg pluginConfig) (*usageStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("打开用量数据库失败: %w", err)
 	}
+	var salt [32]byte
 	if err = db.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket([]byte("private_usage_v1"))
+		if meta == nil {
+			if first, _ := tx.Cursor().First(); first != nil {
+				return errors.New("legacy usage database may contain credentials; configure a new data_file")
+			}
+			meta, err := tx.CreateBucket([]byte("private_usage_v1"))
+			if err != nil {
+				return err
+			}
+			if _, err := rand.Read(salt[:]); err != nil {
+				return err
+			}
+			if err := meta.Put([]byte("salt"), salt[:]); err != nil {
+				return err
+			}
+		} else {
+			stored := meta.Get([]byte("salt"))
+			if len(stored) != len(salt) {
+				return errors.New("invalid usage database salt")
+			}
+			copy(salt[:], stored)
+		}
 		for _, name := range [][]byte{usageEventsBucket, usageCyclesBucket, quotaStatesBucket} {
 			if _, createErr := tx.CreateBucketIfNotExists(name); createErr != nil {
 				return createErr
@@ -74,6 +103,7 @@ func openUsageStore(cfg pluginConfig) (*usageStore, error) {
 		return nil, fmt.Errorf("初始化用量数据库失败: %w", err)
 	}
 	store := &usageStore{
+		salt:          salt,
 		path:          cfg.DataFile,
 		db:            db,
 		queue:         make(chan usageEvent, cfg.QueueSize),
@@ -87,7 +117,17 @@ func openUsageStore(cfg pluginConfig) (*usageStore, error) {
 	return store, nil
 }
 
-func eventFromUsage(record usageRecord) usageEvent {
+func (s *usageStore) pseudonym(kind, value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, s.salt[:])
+	mac.Write([]byte(kind + "\x00" + value))
+	return kind + "-" + hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (s *usageStore) eventFromUsage(record usageRecord) usageEvent {
 	requestedAt := record.RequestedAt.UTC()
 	if requestedAt.IsZero() {
 		requestedAt = time.Now().UTC()
@@ -104,7 +144,11 @@ func eventFromUsage(record usageRecord) usageEvent {
 		detail.TotalTokens = saturatingAddInt64(detail.InputTokens, detail.OutputTokens)
 	}
 	return usageEvent{
-		Provider: cleanDimension(record.Provider), ExecutorType: cleanDimension(record.ExecutorType), Model: cleanDimension(record.Model), Alias: cleanDimension(record.Alias), AuthID: cleanDimension(record.AuthID), AuthIndex: cleanDimension(record.AuthIndex), AuthType: cleanDimension(record.AuthType), Source: cleanDimension(record.Source), ReasoningEffort: cleanDimension(record.ReasoningEffort), ServiceTier: cleanDimension(record.ServiceTier),
+		Provider: cleanDimension(record.Provider), ExecutorType: cleanDimension(record.ExecutorType),
+		Model: cleanDimension(record.Model), Alias: cleanDimension(record.Alias),
+		AuthID: s.pseudonym("acct", record.AuthID), AuthIndex: s.pseudonym("idx", record.AuthIndex),
+		TraceID: s.pseudonym("trace", record.TraceID), AuthType: cleanDimension(record.AuthType),
+		ReasoningEffort: cleanDimension(record.ReasoningEffort), ServiceTier: cleanDimension(record.ServiceTier),
 		Generate:            record.Generate,
 		RequestedAt:         requestedAt,
 		Latency:             maxDuration(record.Latency),

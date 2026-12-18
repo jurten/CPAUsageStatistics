@@ -213,15 +213,17 @@ func TestQuotaMonitorPollCreatesCycleWithoutPersistingAccessToken(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cycles) != 1 || cycles[0].AuthIndex != "auth-index-1" {
+	if len(cycles) != 1 || cycles[0].AuthIndex != store.pseudonym("idx", "auth-index-1") {
 		t.Fatalf("cycles = %+v", cycles)
 	}
 	raw, err := os.ReadFile(cfg.DataFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(raw, []byte(host.accessToken)) {
-		t.Fatal("BoltDB persisted the Codex access token")
+	for _, value := range []string{host.accessToken, "user@example.com", "auth-index-1"} {
+		if bytes.Contains(raw, []byte(value)) {
+			t.Fatal("BoltDB persisted a private account field")
+		}
 	}
 }
 
@@ -301,10 +303,10 @@ func TestQuotaMonitorPollContinuesAfterAccountFailure(t *testing.T) {
 		t.Fatalf("status = %+v", status)
 	}
 	for _, account := range status.Accounts {
-		if account.AuthID == "auth-failed" && account.Error == "" {
+		if account.AuthID == store.pseudonym("acct", "auth-failed") && account.Error == "" {
 			t.Fatal("failed account has no error")
 		}
-		if account.AuthID == "auth-ok" && account.Error != "" {
+		if account.AuthID == store.pseudonym("acct", "auth-ok") && account.Error != "" {
 			t.Fatalf("successful account error = %q", account.Error)
 		}
 	}
@@ -330,7 +332,7 @@ func TestQuotaMonitorSyncAuthStatusesClassifiesDisabledAndDeleted(t *testing.T) 
 	for _, account := range status.Accounts {
 		got[account.AuthID] = account.Status
 	}
-	if got["auth-enabled"] != "enabled" || got["auth-disabled"] != "disabled" || got["codex-key-deleted@example.com-plus.json"] != "deleted" {
+	if got[store.pseudonym("acct", "auth-enabled")] != "enabled" || got[store.pseudonym("acct", "auth-disabled")] != "disabled" || got["codex-key-deleted@example.com-plus.json"] != "deleted" {
 		t.Fatalf("statuses = %+v", got)
 	}
 }

@@ -70,7 +70,7 @@ func (r *pluginRuntime) handleUsage(record usageRecord) {
 	if store == nil || (!record.Generate && !includeNonGeneration) {
 		return
 	}
-	store.enqueue(eventFromUsage(record))
+	store.enqueue(store.eventFromUsage(record))
 }
 
 func (r *pluginRuntime) snapshot() (pluginConfig, *usageStore, *priceManager, *quotaMonitor) {
