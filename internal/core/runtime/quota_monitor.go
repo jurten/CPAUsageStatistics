@@ -131,7 +131,7 @@ func (m *quotaMonitor) loop() {
 
 func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...string) error {
 	if m == nil || m.client == nil || m.store == nil {
-		return errors.New("额度周期监视器尚未初始化")
+		return errors.New("quota cycle monitor is not initialized yet")
 	}
 	m.pollMu.Lock()
 	defer m.pollMu.Unlock()
@@ -165,19 +165,19 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 		}
 		if auth.Disabled {
 			accountStatus.Status = "disabled"
-			accountStatus.StatusReason = "认证文件已被禁用"
+			accountStatus.StatusReason = "Auth file is disabled"
 			m.updateAccountStatus(accountStatus)
 			continue
 		}
 		if strings.TrimSpace(auth.AuthIndex) == "" {
-			accountStatus.Error = "认证文件缺少 auth_index，无法检测额度"
+			accountStatus.Error = "Auth file has no auth_index; cannot check quota"
 			m.updateAccountStatus(accountStatus)
 			pollErrors = append(pollErrors, errors.New(accountStatus.Error))
 			continue
 		}
 		if provider != "codex" {
 			accountStatus.Status = "enabled"
-			accountStatus.StatusReason = "该认证文件类型暂不支持 Codex 额度检测"
+			accountStatus.StatusReason = "This auth file type does not support Codex quota checks yet"
 			m.updateAccountStatus(accountStatus)
 			continue
 		}
@@ -219,7 +219,7 @@ func (m *quotaMonitor) poll(hostCallbackID string, now time.Time, authFilter ...
 // still expose enabled/disabled/deleted tabs without making Codex requests.
 func (m *quotaMonitor) syncAuthStatuses(now time.Time) error {
 	if m == nil || m.client == nil {
-		return errors.New("额度周期监视器尚未初始化")
+		return errors.New("quota cycle monitor is not initialized yet")
 	}
 	m.pollMu.Lock()
 	defer m.pollMu.Unlock()
@@ -235,7 +235,7 @@ func (m *quotaMonitor) syncAuthStatuses(now time.Time) error {
 		status := m.store.quotaAccountStatusFromAuth(auth, now)
 		if auth.Disabled {
 			status.Status = "disabled"
-			status.StatusReason = "认证文件已被禁用"
+			status.StatusReason = "Auth file is disabled"
 		}
 		for _, key := range quotaStatusKeys(status) {
 			known[key] = struct{}{}
@@ -265,7 +265,7 @@ func (m *quotaMonitor) syncHistoricalDeletedStatuses() {
 		}
 		if _, exists := historical[authID]; !exists {
 			email, plan := parseAuthDisplay(authID)
-			historical[authID] = quotaAccountStatus{AuthID: authID, AuthIndex: event.AuthIndex, DisplayEmail: email, DisplayPlan: plan, Provider: event.Provider, Status: "deleted", StatusReason: "认证文件已从 CPA 认证文件列表中移除"}
+			historical[authID] = quotaAccountStatus{AuthID: authID, AuthIndex: event.AuthIndex, DisplayEmail: email, DisplayPlan: plan, Provider: event.Provider, Status: "deleted", StatusReason: "Auth file was removed from the CPA auth file list"}
 		}
 		return nil
 	})
@@ -294,7 +294,7 @@ func (m *quotaMonitor) syncHistoricalDeletedStatuses() {
 	for _, cycle := range cycles {
 		status := quotaAccountStatus{
 			AuthID: cycle.AuthID, AuthIndex: cycle.AuthIndex, AuthName: cycle.AuthName,
-			Provider: cycle.Provider, Status: "deleted", StatusReason: "认证文件已从 CPA 认证文件列表中移除",
+			Provider: cycle.Provider, Status: "deleted", StatusReason: "Auth file was removed from the CPA auth file list",
 		}
 		if status.AuthID == "" {
 			continue
@@ -365,7 +365,7 @@ func (m *quotaMonitor) markMissingAccountsDeleted(known map[string]struct{}) {
 		}
 		if !found {
 			account.Status = "deleted"
-			account.StatusReason = "认证文件已从 CPA 认证文件列表中移除"
+			account.StatusReason = "Auth file was removed from the CPA auth file list"
 		}
 	}
 }
@@ -427,9 +427,9 @@ func quotaWindowStatuses(snapshot quotaSnapshot) []quotaWindowStatus {
 func quotaWindowLabel(seconds int64) string {
 	switch seconds {
 	case quotaFiveHourSeconds:
-		return "5 小时"
+		return "5h"
 	case quotaWeeklySeconds:
-		return "周"
+		return "Weekly"
 	}
 	return ""
 }
@@ -446,10 +446,10 @@ func quotaWindowSourcePriority(id string) (int, bool) {
 }
 
 func quotaWindowOrder(window quotaWindowStatus) int {
-	if window.Label == "5 小时" {
+	if window.Label == "5h" {
 		return 0
 	}
-	if window.Label == "周" {
+	if window.Label == "Weekly" {
 		return 1
 	}
 	return 2
@@ -517,14 +517,14 @@ func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID
 	}
 	var document map[string]any
 	if err := json.Unmarshal(authFile.JSON, &document); err != nil {
-		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("认证文件 JSON 无效: %w", err)
+		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("auth file JSON is invalid: %w", err)
 	}
 	accessToken := nestedString(document, "access_token")
 	if accessToken == "" {
 		accessToken = nestedString(document, "token_data", "access_token")
 	}
 	if accessToken == "" {
-		return quotaAccount{}, quotaSnapshot{}, errors.New("认证文件缺少 access_token")
+		return quotaAccount{}, quotaSnapshot{}, errors.New("auth file is missing access_token")
 	}
 	accountID := nestedString(document, "account_id")
 	if accountID == "" {
@@ -553,7 +553,7 @@ func (m *quotaMonitor) fetchCodexSnapshot(auth hostAuthFileEntry, hostCallbackID
 		return quotaAccount{}, quotaSnapshot{}, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("Codex 额度接口返回 HTTP %d", response.StatusCode)
+		return quotaAccount{}, quotaSnapshot{}, fmt.Errorf("Codex quota endpoint returned HTTP %d", response.StatusCode)
 	}
 	snapshot, err := parseCodexQuotaSnapshot(response.Body, now)
 	if err != nil {
@@ -603,7 +603,7 @@ func (m *quotaMonitor) close() {
 func parseCodexQuotaSnapshot(raw []byte, observedAt time.Time) (quotaSnapshot, error) {
 	var payload map[string]any
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return quotaSnapshot{}, fmt.Errorf("解析 Codex 额度响应失败: %w", err)
+		return quotaSnapshot{}, fmt.Errorf("failed to parse Codex quota response: %w", err)
 	}
 	snapshot := quotaSnapshot{ObservedAt: observedAt.UTC()}
 	appendLimitWindows(&snapshot.Windows, "codex", firstMap(payload, "rate_limit", "rateLimit"), observedAt)
@@ -621,7 +621,7 @@ func parseCodexQuotaSnapshot(raw []byte, observedAt time.Time) (quotaSnapshot, e
 		appendLimitWindows(&snapshot.Windows, "additional-"+normalizeQuotaID(name), firstMap(record, "rate_limit", "rateLimit"), observedAt)
 	}
 	if len(snapshot.Windows) == 0 {
-		return quotaSnapshot{}, errors.New("Codex 额度响应中没有可观测的 reset_at 窗口")
+		return quotaSnapshot{}, errors.New("Codex quota response has no observable reset_at window")
 	}
 	sort.Slice(snapshot.Windows, func(i, j int) bool { return snapshot.Windows[i].ID < snapshot.Windows[j].ID })
 	return snapshot, nil

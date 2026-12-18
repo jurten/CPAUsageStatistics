@@ -20,14 +20,14 @@ func (r *pluginRuntime) registerManagement(request managementRegistrationRequest
 	base := "/plugins/" + id
 	return managementRegistrationResponse{
 		Routes: []managementRoute{
-			{Method: http.MethodGet, Path: base + "/summary", Description: "查询统一账号用量视图、状态、Token 和 USD/CNY 等效成本。"},
-			{Method: http.MethodGet, Path: base + "/cycles", Description: "查询统一账号视图中的当前周期和完整历史周期。"},
-			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "立即观测 Codex 额度并检测周期重置；可用 auth_id 只检测一个认证文件。"},
-			{Method: http.MethodGet, Path: base + "/health", Description: "查询持久化和价格同步状态。"},
-			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "立即从配置的 HTTPS 来源同步模型价格。"},
+			{Method: http.MethodGet, Path: base + "/summary", Description: "Get the unified account usage view, status, tokens, and equivalent USD/CNY cost."},
+			{Method: http.MethodGet, Path: base + "/cycles", Description: "Get current and full historical cycles in the unified account view."},
+			{Method: http.MethodPost, Path: base + "/cycles/refresh", Description: "Observe Codex quotas now and detect cycle resets; pass auth_id to check a single auth file."},
+			{Method: http.MethodGet, Path: base + "/health", Description: "Get persistence and price sync status."},
+			{Method: http.MethodPost, Path: base + "/prices/sync", Description: "Sync model prices now from the configured HTTPS source."},
 		},
 		Resources: []resourceRoute{
-			{Path: "/dashboard", Menu: "账号用量", Description: pluginDescription},
+			{Path: "/dashboard", Menu: "Account Usage", Description: pluginDescription},
 		},
 	}
 }
@@ -62,7 +62,7 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 	case strings.HasSuffix(path, "/cycles/refresh") && strings.EqualFold(request.Method, http.MethodPost):
 		_, _, _, monitor := r.snapshot()
 		if monitor == nil || !monitor.snapshotStatus().Enabled {
-			return jsonErrorResponse(http.StatusServiceUnavailable, "额度周期跟踪未启用")
+			return jsonErrorResponse(http.StatusServiceUnavailable, "quota cycle tracking is not enabled")
 		}
 		authFilter := strings.TrimSpace(request.Query.Get("auth_id"))
 		if err := monitor.poll(request.HostCallbackID, time.Now().UTC(), authFilter); err != nil {
@@ -84,7 +84,7 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 	case strings.HasSuffix(path, "/health") && strings.EqualFold(request.Method, http.MethodGet):
 		cfg, store, prices, monitor := r.snapshot()
 		if store == nil || prices == nil {
-			return jsonErrorResponse(http.StatusServiceUnavailable, "插件尚未初始化")
+			return jsonErrorResponse(http.StatusServiceUnavailable, "plugin is not initialized yet")
 		}
 		return jsonResponse(http.StatusOK, map[string]any{
 			"plugin":    map[string]any{"id": r.currentPluginID(), "version": pluginVersion},
@@ -96,7 +96,7 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 	case strings.HasSuffix(path, "/prices/sync") && strings.EqualFold(request.Method, http.MethodPost):
 		cfg, _, prices, _ := r.snapshot()
 		if prices == nil {
-			return jsonErrorResponse(http.StatusServiceUnavailable, "价格管理器尚未初始化")
+			return jsonErrorResponse(http.StatusServiceUnavailable, "price manager is not initialized yet")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.Pricing.RequestTimeoutSeconds)*time.Second)
 		defer cancel()
@@ -105,7 +105,7 @@ func (r *pluginRuntime) handleManagement(request managementRequest) managementRe
 		}
 		return jsonResponse(http.StatusOK, prices.status())
 	default:
-		return jsonErrorResponse(http.StatusNotFound, "未找到插件路由")
+		return jsonErrorResponse(http.StatusNotFound, "plugin route not found")
 	}
 }
 
@@ -121,7 +121,7 @@ func (r *pluginRuntime) currentPluginID() string {
 func jsonResponse(status int, value any) managementResponse {
 	body, err := json.Marshal(value)
 	if err != nil {
-		return jsonErrorResponse(http.StatusInternalServerError, "序列化响应失败")
+		return jsonErrorResponse(http.StatusInternalServerError, "failed to serialize response")
 	}
 	return managementResponse{
 		StatusCode: status,
